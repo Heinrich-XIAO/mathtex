@@ -192,3 +192,9 @@ body::before {
   content: ""; position: fixed; top: 0; left: 0; right: 0; height: calc(52px + env(safe-area-inset-top)); z-index: 5; pointer-events: none;
   background: linear-gradient(var(--bg) 55%, transparent);
 }
+.sync { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.sync-dot.synced { background: #2ea05a; }
+.sync-dot.saving, .sync-dot.connecting { background: var(--amber); }
+.sync-dot.error { background: var(--danger); }
+.sync-link { border: 0; background: none; color: var(--fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 0; font-size: 13px; margin-left: auto; }

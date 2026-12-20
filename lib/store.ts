@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { mergeRemote, type RemoteDoc } from "./merge";
 import { newId } from "./ops";
 import type { Doc, Line } from "./types";
 
@@ -8,6 +9,8 @@ export type State = {
   docs: Doc[];
   currentId: string;
   history: Record<string, History>;
+  /** Deleted document ids (with when) not yet confirmed deleted on the server. */
+  tombstones: Record<string, number>;
 };
 
 const KEY = "mathtex:v2:state";
@@ -28,12 +31,12 @@ function load(): State {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as State | null;
       if (s && Array.isArray(s.docs) && s.docs.length) {
-        return { docs: s.docs, currentId: s.docs.some((d) => d.id === s.currentId) ? s.currentId : s.docs[0].id, history: s.history ?? {} };
+        return { docs: s.docs, currentId: s.docs.some((d) => d.id === s.currentId) ? s.currentId : s.docs[0].id, history: s.history ?? {}, tombstones: s.tombstones ?? {} };
       }
     } catch {}
   }
   const d = blankDoc();
-  return { docs: [d], currentId: d.id, history: {} };
+  return { docs: [d], currentId: d.id, history: {}, tombstones: {} };
 }
 
 let state: State | null = null;
@@ -78,6 +81,16 @@ export function useStore<T>(select: (s: State) => T): T {
     () => select(getState()),
     () => select(getState()),
   );
+}
+
+/** Fold a server snapshot in; an empty result gets a fresh blank document. */
+export function applyRemote(rows: RemoteDoc[], first: boolean) {
+  setState((s) => {
+    const next = mergeRemote(s, rows, first);
+    if (next === s || next.docs.length) return next;
+    const d = blankDoc();
+    return { ...next, docs: [d], currentId: d.id };
+  });
 }
 
 export const currentDoc = (s: State) => s.docs.find((d) => d.id === s.currentId) ?? s.docs[0];
@@ -142,7 +155,7 @@ export function deleteDoc(id: string) {
     let docs = s.docs.filter((d) => d.id !== id);
     if (!docs.length) docs = [blankDoc()];
     const { [id]: _, ...history } = s.history;
-    return { docs, currentId: s.currentId === id ? docs[0].id : s.currentId, history };
+    return { docs, currentId: s.currentId === id ? docs[0].id : s.currentId, history, tombstones: { ...s.tombstones, [id]: Date.now() } };
   });
 }
 
@@ -150,6 +163,6 @@ export function deleteDoc(id: string) {
 export function markVerdict(docId: string, lineId: string, verdict: "right" | "wrong") {
   setState((s) => ({
     ...s,
-    docs: s.docs.map((d) => (d.id === docId ? { ...d, lines: d.lines.map((l) => (l.id === lineId ? { ...l, verdict } : l)) } : d)),
+    docs: s.docs.map((d) => (d.id === docId ? { ...d, updatedAt: Date.now(), lines: d.lines.map((l) => (l.id === lineId ? { ...l, verdict } : l)) } : d)),
   }));
 }

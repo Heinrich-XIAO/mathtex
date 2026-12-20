@@ -5,8 +5,10 @@ import type { Line } from "@/lib/types";
 import { recordVerdict } from "@/lib/verdicts";
 import { ContextDialog } from "./ContextDialog";
 import { InstallHint } from "./InstallHint";
+import { startSync } from "@/lib/sync";
 import { useDictation } from "@/lib/useDictation";
 import { Drawer } from "./Drawer";
+import { SyncFooter } from "./SyncFooter";
 import { Island } from "./Island";
 import { LineItem } from "./LineItem";
 import { BookIcon, CopyIcon, ImageIcon, MenuIcon, RedoIcon, UndoIcon } from "./icons";
@@ -35,6 +37,7 @@ export default function App() {
   useEffect(() => {
     setTouch(matchMedia("(pointer: coarse)").matches);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    startSync();
   }, []);
 
   // Offer the background-material dialog once, on the very first visit.
@@ -177,7 +180,7 @@ export default function App() {
         onDown={() => d.start(0)}
         onUp={() => void d.stop()}
       />
-      <Drawer open={drawer} onClose={() => setDrawer(false)} />
+      <Drawer open={drawer} onClose={() => setDrawer(false)} footer={<SyncFooter />} />
       <ContextDialog open={contextOpen} doc={doc} firstRun={firstRun} onClose={() => setContextOpen(false)} />
       <InstallHint />
     </>

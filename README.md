@@ -11,7 +11,8 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 - **One-step audio → LaTeX through OpenRouter.** The browser records PCM through an AudioWorklet and sends a 16 kHz mono WAV (about 32 KB per second) to `/api/dictate`. The server sends the audio, the document's current lines, and the document's background material to an audio-capable model, which returns JSON: a transcript, an `ignore` flag, and ops (`add` / `replace` / `delete`). One call does transcription, LaTeX, voice edits and uncertainty, which is faster than separate speech-to-text and LaTeX calls.
 - **Streaming.** `/api/dictate` streams the model's tokens as NDJSON, so the transcript appears in the pill while the model is still writing. While the key is held, the browser's own speech recognizer (where it exists, not on iOS) shows a provisional transcript.
 - **Model:** the default is `google/gemini-3.5-flash-lite`, a placeholder until the benchmark runs (see Status). Override with the `MODEL` env var. `bench/` measures accuracy and latency on spoken-math clips through the deployed route.
-- **Planned for accounts (milestone 4):** Google sign-in with Google Identity Services. The browser gets a Google ID token, the server verifies it against Google's keys and sets its own signed, httpOnly session cookie. This needs only a public client ID, with no client secret to manage. Storage: Neon Postgres via the Vercel Marketplace, with documents as rows keyed by user, and verdicts in a separate table.
+- **Convex for sync, no sign-in yet** (the owner's call). Each browser makes an unguessable workspace id (a random UUID plus 8 more hex characters) on its first visit. Documents (`v2_docs`) and verdicts (`v2_verdicts`) are stored under that id. The drawer's **Copy link for another device** gives a `?w=<id>` link; opening it on another device joins the same workspace, and any documents already on that device join it too. Anyone who has the link can read and edit those documents. Google sign-in replaces this later.
+- **Convex deployment:** Convex refused to create a new project because the team is at its deployment limit. v2 therefore uses the project that the Vercel project's existing `CONVEX_DEPLOY_KEY` points to. The tables carry a `v2_` prefix so they can't collide with old data. Production builds run `scripts/vercel-build.sh`, which deploys the Convex functions and then builds Next.js with `NEXT_PUBLIC_CONVEX_URL` set.
 
 ## Decisions the brief left open
 
@@ -27,7 +28,8 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 - **Verdicts.** Lines that a take added or changed get ✓/✗ buttons. On touch you swipe right or left, and on a keyboard you press → or ←. ✗ opens an optional "what was wrong?" field. Each verdict stores the LaTeX, the transcript, the model, the reason, and `decisionMs` (from the line appearing to the decision). Verdicts queue in localStorage until server storage exists.
 - **Context dialog** is offered once, on the very first visit, and has a Skip button. After that it opens only from the book icon (top right). The icon is darker when the document has background material. The dialog accepts pasted text or a .txt, .md or .tex file, up to 12,000 characters.
 - **Long equations:** a line is shown at full size if it fits. If it fits at 72% size or more, it is shrunk. Otherwise it wraps at top-level relations (`=`, `\le`, `\implies` and others). The left-hand side always stays with its first relation, so "x =" is never alone on a row. Any chunk that is still too wide shrinks, down to 50%.
-- **Interim API guard:** until sign-in exists, `/api/dictate` accepts only same-origin browser calls, plus benchmark calls that carry the secret `BENCH_TOKEN` header. This is not real protection; milestone 4 replaces it.
+- **Interim API guard:** with no sign-in (the owner's call for now), `/api/dictate` accepts only same-origin browser calls, plus benchmark calls that carry the secret `BENCH_TOKEN` header. This is not real protection: someone determined can still spend credits.
+- **How sync works.** The browser keeps the working copy in localStorage, so the app also works offline. Each change is sent to Convex about 400 ms later. A live query brings back other devices' changes. Conflicts are resolved per document by `updatedAt`: the later write wins, and the server ignores writes older than what it has. A device whose clock runs behind can therefore lose a simultaneous edit. A deleted document is kept on the server as a tombstone, so the delete reaches every device. Undo history stays on each device. The untouched blank document a new device starts with is never uploaded.
 
 ## Status
 
@@ -36,16 +38,18 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 | 1. Core loop | Built and deployed. The UI round trip is verified on production with a real audio file played as the microphone. **Blocked:** the `OPENROUTER_API_KEY` on Vercel is rejected by OpenRouter (401 "User not found", which is also what a made-up key returns). No line can render from speech until the key is replaced. |
 | 2. Speed | Streaming and the benchmark harness are built. **Blocked** on the same key: no measurements yet, so no model is chosen. |
 | 3. Multi-line, edits, undo/redo, uncertainty, silence | Built. Undo/redo, the amber uncertain style and silence discards are verified on production. Multi-line output and voice edits depend on the model (blocked). |
-| 4. Google sign-in, sync, protected API | Not started. Needs a Google OAuth web client ID and a Neon database from the owner. |
-| 5. Context, verdicts, PWA, polish | Context dialog, verdict UI, export as image, manifest, icons, service worker and iOS install hint are built. The UI is verified on production. Verdict server storage waits on milestone 4. |
+| 4. Sync (sign-in deferred by the owner) | Done and verified on production with two browsers sharing a workspace (`e2e/sync.mjs`): content, live edits, new documents, and deletes all propagate; reloads keep the result. Verdicts reach Convex (`verdicts:stats` reports accuracy per model). Sign-in and a properly protected API wait until the owner asks for them. |
+| 5. Context, verdicts, PWA, polish | Context dialog, verdict UI, export as image, manifest, icons, service worker and iOS install hint are built. The UI is verified on production. Verdicts are stored in Convex. |
 
 ## Develop
 
 ```sh
 npm install
+npx convex dev         # local Convex backend (CONVEX_AGENT_MODE=anonymous works without an account)
 npm run dev            # http://localhost:3000 (the model needs OPENROUTER_API_KEY in .env.local)
 npm test               # unit tests (ops, equation splitting)
 node e2e/ui.mjs <url>  # documents, dialogs, undo/redo across reload, long-equation fit, PWA
+node e2e/sync.mjs <url> # two browsers, one workspace: edits and deletes propagate
 node e2e/voice.mjs bench/clips/demo__Samantha.wav [url]   # real voice round trip through the UI
 ```
 

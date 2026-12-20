@@ -37,8 +37,11 @@ export function MathView({ latex }: { latex: string }) {
       setFit({ mode: "wrap", scale: Math.max(MIN_CHUNK, Math.min(1, avail / widest)) });
     };
     measure();
+    // Re-fit when the column resizes or when KaTeX fonts arrive and change the math's natural width.
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    el.querySelectorAll("[data-probe]").forEach((p) => ro.observe(p));
+    document.fonts?.ready.then(measure);
     return () => ro.disconnect();
   }, [whole, chunks]);
 

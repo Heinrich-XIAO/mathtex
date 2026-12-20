@@ -102,5 +102,5 @@ check(icon === "image/png", "512 icon");
 
 if (shots) await page.screenshot({ path: `${shots}/desktop.png`, fullPage: false });
 await browser.close();
-console.log(fails.length ? `\n${fails.length} failed` : "\nall passed");
+console.log(fails.length ? `\n${fails.length} failed:\n${fails.join("\n")}` : "\nall passed");
 process.exit(fails.length ? 1 : 0);

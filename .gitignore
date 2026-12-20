@@ -1,0 +1,9 @@
+.vercel
+.env*
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+bench/clips
+bench/results/*.raw.json
+test-results

@@ -4,7 +4,7 @@ import { liveTranscriber } from "./live";
 import { applyOps } from "./ops";
 import { Recorder, type Take } from "./recorder";
 import { commitLines, getState } from "./store";
-import type { DictateResult } from "./types";
+import { readDictation } from "./stream";
 
 export type Phase = "idle" | "recording" | "working";
 export type Banner = { id: number; text: string; action?: { label: string; run: () => void } };
@@ -12,7 +12,7 @@ export type Banner = { id: number; text: string; action?: { label: string; run: 
 /** Takes shorter than this are treated as an accidental tap. */
 const MIN_TAKE_MS = 300;
 
-export type Timing = { releaseToRender: number; modelMs: number; uploadKb: number; durationMs: number };
+export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; uploadKb: number; durationMs: number; model: string };
 
 export function useDictation() {
   const recorder = useRef<Recorder | null>(null);
@@ -62,8 +62,7 @@ export function useDictation() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ audio: take.wavBase64, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context }),
           });
-          const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as DictateResult & { error?: string };
-          if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+          const data = await readDictation(res, (partial) => setLive(partial));
           if (data.ignore || data.ops.length === 0) {
             say(data.transcript ? `Heard “${clip(data.transcript)}” — nothing to write, so nothing changed.` : "Only heard noise — nothing changed.");
           } else {
@@ -72,7 +71,7 @@ export function useDictation() {
             const after = getState().docs.find((d) => d.id === docId)?.lines ?? [];
             setFreshIds(after.filter((l) => !before.has(l.id)).map((l) => l.id));
           }
-          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, uploadKb: Math.round(take.wavBase64.length / 1024), durationMs: Math.round(take.durationMs) };
+          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, uploadKb: Math.round(take.wavBase64.length / 1024), durationMs: Math.round(take.durationMs) };
           const w = window as unknown as { __mathtexTimings?: Timing[] };
           (w.__mathtexTimings ??= []).push(timing);
           console.info("[mathtex] take", timing, data);

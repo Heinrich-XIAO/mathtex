@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL, ModelError, transcribe } from "@/lib/model.server";
+import { DEFAULT_MODEL, transcribeStream } from "@/lib/model.server";
 import type { DictateRequest } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -28,13 +28,9 @@ export async function POST(request: Request) {
   };
   const override = isBench ? request.headers.get("x-model") : null;
   const model = override || process.env.MODEL || DEFAULT_MODEL;
-  try {
-    return Response.json(await transcribe(req, model));
-  } catch (e) {
-    const status = e instanceof ModelError ? e.status : 500;
-    console.error("dictate failed", e);
-    return Response.json({ error: e instanceof Error ? e.message : "failed" }, { status });
-  }
+  return new Response(transcribeStream(req, model), {
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+  });
 }
 
 /** Interim guard until sign-in lands: only accept calls from the app's own pages. */

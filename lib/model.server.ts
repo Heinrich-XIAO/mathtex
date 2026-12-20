@@ -2,7 +2,7 @@ import "server-only";
 import { RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt } from "./prompt";
 import type { DictateRequest, DictateResult, Op } from "./types";
 
-/** Chosen by bench/README results; override with the MODEL env var. */
+/** Chosen from bench results (see README); override with the MODEL env var. */
 export const DEFAULT_MODEL = "google/gemini-3.5-flash-lite";
 
 export class ModelError extends Error {
@@ -11,52 +11,93 @@ export class ModelError extends Error {
   }
 }
 
-export async function transcribe(req: DictateRequest, model: string): Promise<DictateResult> {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  if (!key) throw new ModelError("OPENROUTER_API_KEY is not set", 500);
-  const started = Date.now();
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "https://mathtex.vercel.app",
-      "X-Title": "MathTex",
+/** Events sent to the browser as newline-delimited JSON. */
+export type StreamEvent =
+  | { t: "delta"; text: string }
+  | { t: "done"; result: DictateResult; firstTokenMs: number }
+  | { t: "error"; error: string };
+
+function requestBody(req: DictateRequest, model: string) {
+  return {
+    model,
+    stream: true,
+    temperature: 0,
+    max_tokens: 1500,
+    reasoning: { effort: "none", exclude: true },
+    provider: { sort: "latency" },
+    response_format: { type: "json_schema", json_schema: { name: "dictation", strict: true, schema: RESPONSE_SCHEMA } },
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: userPrompt(req.lines, req.target, req.context) },
+          { type: "input_audio", input_audio: { data: req.audio, format: "wav" } },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * Stream the model's answer: raw text deltas as they arrive (so the UI can show
+ * the transcript early), then one "done" event with the parsed result.
+ */
+export function transcribeStream(req: DictateRequest, model: string): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      const send = (e: StreamEvent) => controller.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+      try {
+        const key = process.env.OPENROUTER_API_KEY?.trim();
+        if (!key) throw new ModelError("OPENROUTER_API_KEY is not set", 500);
+        const started = Date.now();
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://mathtex.vercel.app", "X-Title": "MathTex" },
+          body: JSON.stringify(requestBody(req, model)),
+        });
+        if (!res.ok || !res.body) throw new ModelError(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 400)}`);
+        let text = "";
+        let firstTokenMs = 0;
+        let buf = "";
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line.startsWith("data:")) continue;
+            const data = line.slice(5).trim();
+            if (data === "[DONE]") continue;
+            let chunk: { choices?: { delta?: { content?: string } }[]; error?: { message?: string } };
+            try {
+              chunk = JSON.parse(data);
+            } catch {
+              continue;
+            }
+            if (chunk.error) throw new ModelError(`Model error: ${chunk.error.message ?? "unknown"}`);
+            const delta = chunk.choices?.[0]?.delta?.content;
+            if (delta) {
+              if (!firstTokenMs) firstTokenMs = Date.now() - started;
+              text += delta;
+              send({ t: "delta", text: delta });
+            }
+          }
+        }
+        send({ t: "done", result: { ...parseModelJson(text), model, modelMs: Date.now() - started }, firstTokenMs });
+      } catch (e) {
+        console.error("dictate failed", e);
+        send({ t: "error", error: e instanceof Error ? e.message : "failed" });
+      } finally {
+        controller.close();
+      }
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0,
-      max_tokens: 1500,
-      reasoning: { effort: "none", exclude: true },
-      provider: { sort: "latency" },
-      response_format: { type: "json_schema", json_schema: { name: "dictation", strict: true, schema: RESPONSE_SCHEMA } },
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: userPrompt(req.lines, req.target, req.context) },
-            { type: "input_audio", input_audio: { data: req.audio, format: "wav" } },
-          ],
-        },
-      ],
-    }),
   });
-  const modelMs = Date.now() - started;
-  const body = await res.text();
-  if (!res.ok) {
-    // Shape only, never the key itself: helps tell a malformed key from a revoked one.
-    const shape = res.status === 401 ? ` (key shape: sk-or-v1 prefix ${key.startsWith("sk-or-v1-")}, length ${key.length})` : "";
-    throw new ModelError(`OpenRouter ${res.status}: ${body.slice(0, 400)}${shape}`);
-  }
-  let content: unknown;
-  try {
-    content = JSON.parse(body).choices?.[0]?.message?.content;
-  } catch {
-    throw new ModelError(`OpenRouter returned non-JSON: ${body.slice(0, 200)}`);
-  }
-  if (typeof content !== "string") throw new ModelError(`No content from model: ${body.slice(0, 300)}`);
-  return { ...parseModelJson(content), model, modelMs };
 }
 
 /** Parse the model's JSON, tolerating code fences and missing fields. */
@@ -88,9 +129,5 @@ export function parseModelJson(text: string): Omit<DictateResult, "model" | "mod
 }
 
 function cleanLatex(s: string): string {
-  return s
-    .trim()
-    .replace(/^\$\$?|\$\$?$/g, "")
-    .replace(/^\\\[|\\\]$/g, "")
-    .trim();
+  return s.trim().replace(/^\$\$?|\$\$?$/g, "").replace(/^\\\[|\\\]$/g, "").trim();
 }

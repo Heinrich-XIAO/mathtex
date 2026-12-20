@@ -23,7 +23,7 @@ SPOKEN MATH CONVENTIONS
 - "dy dx", "d y d x", "dy by dx" \frac{dy}{dx}; "d squared y d x squared" \frac{d^{2}y}{dx^{2}}; "d dx of f" \frac{d}{dx}f; "partial f partial x" \frac{\partial f}{\partial x}.
 - "integral from a to b of f of x dx" \int_{a}^{b} f(x)\,dx; "integral of" without bounds \int; "double integral" \iint.
 - "sum from n equals 1 to infinity of" \sum_{n=1}^{\infty}; "product" \prod; "limit as x approaches 0 of" \lim_{x\to 0}.
-- "square root of x" \sqrt{x}; "cube root" \sqrt[3]{x}; "nth root" \sqrt[n]{x}.
+- "square root of x" \sqrt{x}; "cube root" \sqrt[3]{x}; "nth root" \sqrt[n]{x}. "the square root of the quantity x squared plus y squared" is \sqrt{x^{2}+y^{2}}: the root's own braces group it, so no parentheses inside. Likewise "the quantity ... over 2" uses the fraction's braces, not parentheses.
 - Greek letters by name (\alpha ... \omega, capitals \Gamma, \Delta, \Sigma, \Omega...). "pi" \pi, "theta" \theta, "infinity" \infty.
 - "f prime of x" f'(x); "f double prime" f''(x); "x dot" \dot{x}; "x double dot" \ddot{x}; "x bar" \bar{x}; "x hat" \hat{x}; "vector v" \vec{v}.
 - "x sub 1", "x one" (as an index) x_{1}; "f of x" f(x); "sine of x" \sin(x) or \sin x as spoken; "natural log" \ln; "log base 2 of x" \log_{2}x; "absolute value of x" \left|x\right|.
@@ -31,7 +31,7 @@ SPOKEN MATH CONVENTIONS
 - Words like "um", "uh", "okay", "so" at the very start are not math.
 
 LINES
-- One spoken equation, expression or step = one add op. When the student speaks several steps in one take, emit several add ops in spoken order. A new line starts at "next line", "new line", "next step", "then", "and then", "line break", or a pause between two complete statements. "implies"/"would mean" inside a statement stays on the same line.
+- One spoken equation, expression or step = one add op. When the student speaks several steps in one take, emit several add ops in spoken order. A new line starts at "next line", "new line", "next step", "then", "and then", "line break", or a pause between two complete statements. "implies"/"would mean" inside a statement stays on the same line: "x squared minus 4 equals 0 would mean x equals plus or minus 2" is ONE add op, x^{2}-4=0 \implies x=\pm 2.
 
 EDITING (look at CURRENT LINES; the last line is the most recent)
 - "scratch that", "delete that", "never mind", "remove that": delete the last line. If they then dictate new math in the same take, add it after the delete.

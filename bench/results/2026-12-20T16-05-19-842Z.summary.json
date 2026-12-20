@@ -1,0 +1,29 @@
+[
+ {
+  "model": "claude-opus-5-5",
+  "accuracy": "34/34",
+  "errors": 0,
+  "p50_model_ms": 1633,
+  "p90_model_ms": 2303,
+  "p50_total_ms": 1741,
+  "p50_first_token_ms": 1133
+ },
+ {
+  "model": "claude-opus-5-5:fast",
+  "accuracy": "34/34",
+  "errors": 0,
+  "p50_model_ms": 898,
+  "p90_model_ms": 1368,
+  "p50_total_ms": 947,
+  "p50_first_token_ms": 693
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "accuracy": "33/34",
+  "errors": 0,
+  "p50_model_ms": 1301,
+  "p90_model_ms": 2150,
+  "p50_total_ms": 1357,
+  "p50_first_token_ms": 916
+ }
+]

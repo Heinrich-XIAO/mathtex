@@ -1,0 +1,11 @@
+[
+ {
+  "model": "claude-opus-5-5:fast",
+  "accuracy": "34/34",
+  "errors": 0,
+  "p50_model_ms": 827,
+  "p90_model_ms": 1033,
+  "p50_total_ms": 875,
+  "p50_first_token_ms": 652
+ }
+]

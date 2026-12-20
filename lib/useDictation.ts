@@ -72,10 +72,13 @@ export function useDictation() {
             body: JSON.stringify({ transcript, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context }),
           });
           const data = await readDictation(res, (partial) => setLive(partial));
-          if (data.ignore || data.ops.length === 0) {
-            say(data.transcript ? `Heard “${clip(data.transcript)}” — nothing to write, so nothing changed.` : "Only heard noise — nothing changed.");
+          const current = getState().docs.find((d) => d.id === docId)?.lines ?? [];
+          const next = applyOps(current, data.ops, data.transcript, sentIds);
+          const same = next.length === current.length && next.every((l, i) => l.id === current[i].id && l.latex === current[i].latex);
+          if (data.ignore || data.ops.length === 0 || same) {
+            say(data.transcript ? `Heard “${clip(data.transcript)}” — nothing to change, so nothing changed.` : "Only heard noise — nothing changed.");
           } else {
-            const before = new Map(getState().docs.find((d) => d.id === docId)?.lines.map((l) => [l.id, l.latex]));
+            const before = new Map(current.map((l) => [l.id, l.latex]));
             commitLines(docId, (lines) => applyOps(lines, data.ops, data.transcript, sentIds));
             const after = getState().docs.find((d) => d.id === docId)?.lines ?? [];
             const shownAt = Date.now();

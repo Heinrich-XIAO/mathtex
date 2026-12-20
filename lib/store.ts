@@ -41,8 +41,17 @@ const listeners = new Set<() => void>();
 const changeHooks = new Set<(prev: State, next: State) => void>();
 
 export function getState(): State {
-  if (!state) state = load();
+  if (!state) {
+    state = load();
+    save(state);
+  }
   return state;
+}
+
+function save(s: State) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {}
 }
 
 export function setState(fn: (s: State) => State) {
@@ -50,9 +59,7 @@ export function setState(fn: (s: State) => State) {
   const next = fn(prev);
   if (next === prev) return;
   state = next;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {}
+  save(next);
   changeHooks.forEach((h) => h(prev, next));
   listeners.forEach((l) => l());
 }
@@ -137,4 +144,12 @@ export function deleteDoc(id: string) {
     const { [id]: _, ...history } = s.history;
     return { docs, currentId: s.currentId === id ? docs[0].id : s.currentId, history };
   });
+}
+
+/** Remember a verdict on the line itself (not an undoable edit). */
+export function markVerdict(docId: string, lineId: string, verdict: "right" | "wrong") {
+  setState((s) => ({
+    ...s,
+    docs: s.docs.map((d) => (d.id === docId ? { ...d, lines: d.lines.map((l) => (l.id === lineId ? { ...l, verdict } : l)) } : d)),
+  }));
 }

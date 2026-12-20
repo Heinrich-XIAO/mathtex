@@ -170,3 +170,25 @@ button { font: inherit; color: inherit; }
 .btn-danger { background: var(--danger); color: #fff; }
 .input, .textarea { width: 100%; border: 1px solid var(--faint); border-radius: 10px; padding: 9px 11px; background: transparent; color: var(--fg); font: inherit; }
 .textarea { min-height: 180px; resize: vertical; font-size: 13px; }
+
+:root { --right-bg: rgba(46, 160, 90, 0.14); --wrong-bg: rgba(210, 60, 45, 0.14); }
+.line.swipeable { touch-action: pan-y; transition: background 0.15s, transform 0.2s; }
+.verdict { display: flex; gap: 2px; }
+.verdict .icon-btn { opacity: 0.7; }
+.verdict-right:hover { color: #2ea05a !important; }
+.verdict-wrong:hover { color: #d23c2d !important; }
+.why { margin-top: 6px; }
+.why .input { font-size: 13px; padding: 6px 10px; }
+.has-context { color: var(--fg); }
+.spread { align-items: center; }
+.file-btn { display: inline-flex; align-items: center; }
+.install-hint {
+  position: fixed; top: max(56px, calc(env(safe-area-inset-top) + 44px)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--surface);
+  box-shadow: var(--shadow); font-size: 13px; z-index: 15; width: max-content; max-width: calc(100vw - 24px);
+}
+/* Fade content out under the floating corner buttons. */
+body::before {
+  content: ""; position: fixed; top: 0; left: 0; right: 0; height: calc(52px + env(safe-area-inset-top)); z-index: 5; pointer-events: none;
+  background: linear-gradient(var(--bg) 55%, transparent);
+}

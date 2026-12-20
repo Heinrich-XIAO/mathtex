@@ -7,6 +7,8 @@ export type Line = {
   /** Short reason when uncertain. */
   note: string;
   createdAt: number;
+  /** Set once the student swiped a verdict on this line. */
+  verdict?: "right" | "wrong";
 };
 
 export type Doc = {

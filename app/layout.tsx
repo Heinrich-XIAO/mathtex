@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "MathTex",
   description: "Say math out loud, see it typeset.",
+  appleWebApp: { capable: true, title: "MathTex", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

@@ -12,6 +12,8 @@ export type Banner = { id: number; text: string; action?: { label: string; run: 
 /** Takes shorter than this are treated as an accidental tap. */
 const MIN_TAKE_MS = 300;
 
+export type Fresh = Record<string, { shownAt: number; model: string }>;
+
 export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; uploadKb: number; durationMs: number; model: string };
 
 export function useDictation() {
@@ -21,7 +23,8 @@ export function useDictation() {
   const [target, setTarget] = useState(0);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [level, setLevel] = useState(0);
-  const [freshIds, setFreshIds] = useState<string[]>([]);
+  /** Lines the latest take added or changed, awaiting a quick right/wrong verdict. */
+  const [fresh, setFresh] = useState<Fresh>({});
   const queue = useRef<Promise<void>>(Promise.resolve());
   const inflight = useRef(0);
   const recordingRef = useRef(false);
@@ -66,10 +69,11 @@ export function useDictation() {
           if (data.ignore || data.ops.length === 0) {
             say(data.transcript ? `Heard “${clip(data.transcript)}” — nothing to write, so nothing changed.` : "Only heard noise — nothing changed.");
           } else {
-            const before = new Set(getState().docs.find((d) => d.id === docId)?.lines.map((l) => l.id));
+            const before = new Map(getState().docs.find((d) => d.id === docId)?.lines.map((l) => [l.id, l.latex]));
             commitLines(docId, (lines) => applyOps(lines, data.ops, data.transcript, sentIds));
             const after = getState().docs.find((d) => d.id === docId)?.lines ?? [];
-            setFreshIds(after.filter((l) => !before.has(l.id)).map((l) => l.id));
+            const shownAt = Date.now();
+            setFresh(Object.fromEntries(after.filter((l) => before.get(l.id) !== l.latex).map((l) => [l.id, { shownAt, model: data.model }])));
           }
           const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, uploadKb: Math.round(take.wavBase64.length / 1024), durationMs: Math.round(take.durationMs) };
           const w = window as unknown as { __mathtexTimings?: Timing[] };
@@ -141,7 +145,7 @@ export function useDictation() {
     say("Cancelled — nothing changed.");
   }, [say]);
 
-  return { phase, live, target, level, banner, setBanner, freshIds, start, stop, cancel };
+  return { phase, live, target, level, banner, setBanner, fresh, setFresh, start, stop, cancel };
 }
 
 function clip(s: string, n = 60) {

@@ -5,10 +5,13 @@ import { homedir } from "node:os";
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
-const models = argv.filter((a, i) => !a.startsWith("--") && !argv[i - 1]?.startsWith("--"));
+const valued = new Set(["--voices", "--cases", "--conc", "--url"]);
+const models = argv.filter((a, i) => !a.startsWith("--") && !valued.has(argv[i - 1]));
 const voices = opt("--voices", "")?.split(",").filter(Boolean);
 const only = opt("--cases", "")?.split(",").filter(Boolean);
 const conc = Number(opt("--conc", "4"));
+// --text: send what a speech recognizer would produce instead of audio (Claude path).
+const textMode = argv.includes("--text");
 const url = opt("--url", "https://mathtex.vercel.app/api/dictate");
 const token = readFileSync(`${homedir()}/.config/mathtex/bench_token`, "utf8").trim();
 const cases = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url)));
@@ -43,13 +46,16 @@ function finalLines(start, result) {
   return [...lines, ...add].map((l) => l.latex);
 }
 
+/** A recognizer-style transcript of a case: lowercase words, no pause markup or punctuation. */
+const recognized = (c) => c.text ?? c.say.replace(/\[\[[^\]]*\]\]/g, " ").replace(/[.,]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+
 async function one(model, c, file) {
-  const audio = readFileSync(new URL(file, clipDir)).toString("base64");
+  const input = file ? { audio: readFileSync(new URL(file, clipDir)).toString("base64") } : { transcript: recognized(c) };
   const t0 = performance.now();
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-bench-token": token, "x-model": model },
-    body: JSON.stringify({ audio, lines: c.lines ?? [], target: c.target ?? 0, context: "" }),
+    body: JSON.stringify({ ...input, lines: c.lines ?? [], target: c.target ?? 0, context: "" }),
   });
   const text = await res.text();
   const total = performance.now() - t0;
@@ -67,7 +73,7 @@ async function one(model, c, file) {
     got = finalLines(c.lines ?? [], r);
     ok = c.expect.some((exp) => exp.length === got.length && exp.every((e, i) => norm(e) === norm(got[i])));
   }
-  return { model, case: c.id, file, ok, got, transcript: r.transcript, uncertain: r.ops.some((o) => o.uncertain), total: Math.round(total), modelMs: r.modelMs, firstTokenMs: done.firstTokenMs };
+  return { model, case: c.id, file: file ?? `text:${recognized(c)}`, ok, got, transcript: r.transcript, uncertain: r.ops.some((o) => o.uncertain), total: Math.round(total), modelMs: r.modelMs, firstTokenMs: done.firstTokenMs };
 }
 
 const files = readdirSync(clipDir).filter((f) => f.endsWith(".wav"));
@@ -75,6 +81,11 @@ const jobs = [];
 for (const model of models)
   for (const c of cases) {
     if (only?.length && !only.includes(c.id)) continue;
+    if (textMode) {
+      if (c.say || c.text) jobs.push([model, c, null]);
+      continue;
+    }
+    if (c.textOnly) continue;
     for (const f of files.filter((f) => f.startsWith(`${c.id}__`))) {
       const voice = f.split("__")[1].replace(".wav", "");
       if (voices?.length && voice !== "none" && !voices.includes(voice)) continue;

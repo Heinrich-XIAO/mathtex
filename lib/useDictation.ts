@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { liveTranscriber } from "./live";
+import { liveTranscriber, type Transcriber } from "./live";
 import { applyOps } from "./ops";
-import { Recorder, type Take } from "./recorder";
+import { Recorder } from "./recorder";
 import { commitLines, getState } from "./store";
 import { readDictation } from "./stream";
 
@@ -14,7 +14,13 @@ const MIN_TAKE_MS = 300;
 
 export type Fresh = Record<string, { shownAt: number; model: string }>;
 
-export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; uploadKb: number; durationMs: number; model: string };
+export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; model: string; mode: "text" | "audio"; transcript: string };
+
+/** What a take sends: the recognizer's words (Claude path) or the audio itself. */
+type Payload = { transcript: string } | { audio: string };
+
+/** iOS lets only one of the speech recognizer and getUserMedia hold the mic. */
+const iosLike = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
 export function useDictation() {
   const recorder = useRef<Recorder | null>(null);
@@ -29,12 +35,15 @@ export function useDictation() {
   const inflight = useRef(0);
   const recordingRef = useRef(false);
   const startPromise = useRef<Promise<void> | null>(null);
-  const transcriber = useRef<ReturnType<typeof liveTranscriber> | null>(null);
+  const transcriber = useRef<Transcriber | null>(null);
   const targetRef = useRef(0);
+  /** Record raw audio too: for the level meter and silence check, or as the payload when there is no recognizer. */
+  const useRecorder = useRef(true);
 
   useEffect(() => {
     recorder.current = new Recorder();
     transcriber.current = liveTranscriber(setLive);
+    useRecorder.current = !(transcriber.current.available && iosLike());
     return () => recorder.current?.close();
   }, []);
 
@@ -42,7 +51,7 @@ export function useDictation() {
     if (phase !== "recording") return setLevel(0);
     let raf = 0;
     const tick = () => {
-      setLevel(recorder.current?.level ?? 0);
+      setLevel(useRecorder.current ? recorder.current?.level ?? 0 : 0.4);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -52,7 +61,7 @@ export function useDictation() {
   const say = useCallback((text: string, action?: Banner["action"]) => setBanner({ id: Date.now(), text, action }), []);
 
   const send = useCallback(
-    (take: Take, docId: string, targetLine: number, released: number) => {
+    (payload: Payload, docId: string, targetLine: number, released: number) => {
       inflight.current++;
       setPhase("working");
       const run = async () => {
@@ -63,7 +72,7 @@ export function useDictation() {
           const res = await fetch("/api/dictate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ audio: take.wavBase64, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context }),
+            body: JSON.stringify({ ...payload, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context }),
           });
           const data = await readDictation(res, (partial) => setLive(partial));
           if (data.ignore || data.ops.length === 0) {
@@ -75,13 +84,13 @@ export function useDictation() {
             const shownAt = Date.now();
             setFresh(Object.fromEntries(after.filter((l) => before.get(l.id) !== l.latex).map((l) => [l.id, { shownAt, model: data.model }])));
           }
-          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, uploadKb: Math.round(take.wavBase64.length / 1024), durationMs: Math.round(take.durationMs) };
+          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, mode: "transcript" in payload ? "text" : "audio", transcript: data.transcript };
           const w = window as unknown as { __mathtexTimings?: Timing[] };
           (w.__mathtexTimings ??= []).push(timing);
-          console.info("[mathtex] take", timing, data);
+          console.info("[mathtex] take", JSON.stringify(timing));
         } catch (e) {
           console.error("[mathtex] dictate failed", e);
-          say("Couldn’t process that take — nothing changed.", { label: "Retry", run: () => send(take, docId, targetLine, performance.now()) });
+          say("Couldn’t process that take — nothing changed.", { label: "Retry", run: () => send(payload, docId, targetLine, performance.now()) });
         }
       };
       queue.current = queue.current.then(run).finally(() => {
@@ -105,12 +114,14 @@ export function useDictation() {
       setBanner(null);
       setPhase("recording");
       transcriber.current?.start();
-      startPromise.current = recorder.current!.start().catch((e) => {
-        recordingRef.current = false;
-        transcriber.current?.stop();
-        setPhase(inflight.current ? "working" : "idle");
-        say(e?.name === "NotAllowedError" ? "Microphone access is blocked. Allow it in your browser’s site settings." : "Couldn’t open the microphone.");
-      });
+      startPromise.current = useRecorder.current
+        ? recorder.current!.start().catch((e) => {
+            recordingRef.current = false;
+            transcriber.current?.cancel();
+            setPhase(inflight.current ? "working" : "idle");
+            say(e?.name === "NotAllowedError" ? "Microphone access is blocked. Allow it in your browser’s site settings." : "Couldn’t open the microphone.");
+          })
+        : Promise.resolve();
     },
     [say],
   );
@@ -121,25 +132,38 @@ export function useDictation() {
     await startPromise.current;
     if (!recordingRef.current) return;
     recordingRef.current = false;
-    transcriber.current?.stop();
-    const take = recorder.current!.stop();
+    const take = useRecorder.current ? recorder.current!.stop() : null;
     const docId = getState().currentId;
     const back = () => setPhase(inflight.current ? "working" : "idle");
-    if (!take || take.durationMs < MIN_TAKE_MS) {
-      back();
-      return say("Too short — hold while you speak. Nothing changed.");
+    if (useRecorder.current) {
+      if (!take || take.durationMs < MIN_TAKE_MS) {
+        transcriber.current?.cancel();
+        back();
+        return say("Too short — hold while you speak. Nothing changed.");
+      }
+      if (take.voicedRatio < 0.03 || take.peak < 0.02) {
+        transcriber.current?.cancel();
+        back();
+        return say("Didn’t hear anything — nothing changed.");
+      }
     }
-    if (take.voicedRatio < 0.03 || take.peak < 0.02) {
-      back();
-      return say("Didn’t hear anything — nothing changed.");
+    if (transcriber.current?.available) {
+      setPhase("working");
+      const transcript = await transcriber.current.finish();
+      if (!transcript) {
+        back();
+        return say("Didn’t catch any words — nothing changed.");
+      }
+      setLive(transcript);
+      return send({ transcript }, docId, targetRef.current, released);
     }
-    send(take, docId, targetRef.current, released);
+    send({ audio: take!.wavBase64 }, docId, targetRef.current, released);
   }, [say, send]);
 
   const cancel = useCallback(() => {
     if (!recordingRef.current) return;
     recordingRef.current = false;
-    transcriber.current?.stop();
+    transcriber.current?.cancel();
     recorder.current?.cancel();
     setPhase(inflight.current ? "working" : "idle");
     say("Cancelled — nothing changed.");

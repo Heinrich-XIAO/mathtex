@@ -1,47 +1,110 @@
 /**
- * Provisional transcript while the key is held, using the browser's own speech
- * recognizer where one exists. It is only feedback: the final result always
- * comes from the server model on release.
+ * The browser's own speech recognizer. While the key is held it streams a live
+ * transcript to the UI; on release, `finish()` resolves with the final
+ * transcript, which the server turns into LaTeX.
  */
 
+type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean };
 type SR = {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult: ((e: { results: ArrayLike<Result> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
   stop(): void;
   abort(): void;
 };
 
-export function liveTranscriber(onText: (text: string) => void) {
-  const Ctor = (globalThis as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR })
-    .SpeechRecognition ?? (globalThis as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
-  // iOS Safari's recognizer fights getUserMedia for the mic; skip it there.
-  const ios = typeof navigator !== "undefined" && /iPad|iPhone|iPod/.test(navigator.userAgent);
-  if (!Ctor || ios) return { start() {}, stop() {} };
+/** How long to wait for the recognizer's final words after release. */
+const FINISH_TIMEOUT_MS = 1500;
+
+export type Transcriber = {
+  available: boolean;
+  start(): void;
+  finish(): Promise<string>;
+  cancel(): void;
+};
+
+export function liveTranscriber(onText: (text: string) => void): Transcriber {
+  const g = globalThis as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  const Ctor = g.SpeechRecognition ?? g.webkitSpeechRecognition;
+  if (!Ctor) return { available: false, start() {}, finish: async () => "", cancel() {} };
+
   let rec: SR | null = null;
+  let holding = false;
+  /** Text from recognizer sessions that already ended during this hold. */
+  let committed = "";
+  let current = "";
+  let ended: (() => void) | null = null;
+  const text = () => `${committed} ${current}`.replace(/\s+/g, " ").trim();
+
+  const open = () => {
+    const r = new Ctor();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = "en-US";
+    r.onresult = (e) => {
+      let t = "";
+      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      current = t;
+      onText(text());
+    };
+    r.onerror = (e) => {
+      if (e.error !== "no-speech" && e.error !== "aborted") console.warn("[mathtex] speech recognizer:", e.error);
+    };
+    r.onend = () => {
+      committed = text();
+      current = "";
+      // Chrome ends a session after a pause; keep listening while the key is still held.
+      if (holding && rec === r) {
+        try {
+          r.start();
+          return;
+        } catch {}
+      }
+      ended?.();
+    };
+    rec = r;
+    r.start();
+  };
+
   return {
+    available: true,
     start() {
+      holding = true;
+      committed = "";
+      current = "";
       try {
-        rec = new Ctor();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = "en-US";
-        rec.onresult = (e) => {
-          let text = "";
-          for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
-          onText(text.trim());
-        };
-        rec.onerror = () => {};
-        rec.start();
-      } catch {
-        rec = null;
+        open();
+      } catch (e) {
+        console.warn("[mathtex] speech recognizer failed to start", e);
       }
     },
-    stop() {
+    finish() {
+      holding = false;
+      const r = rec;
+      if (!r) return Promise.resolve(text());
+      return new Promise<string>((resolve) => {
+        const timer = setTimeout(() => done(), FINISH_TIMEOUT_MS);
+        const done = () => {
+          clearTimeout(timer);
+          ended = null;
+          rec = null;
+          resolve(text());
+        };
+        ended = done;
+        try {
+          r.stop();
+        } catch {
+          done();
+        }
+      });
+    },
+    cancel() {
+      holding = false;
+      ended = null;
       try {
         rec?.abort();
       } catch {}

@@ -1,35 +1,357 @@
 [
-  {"id":"demo","say":"d y d x equals x squared times x cubed","expect":[["\\frac{dy}{dx}=x^2(x^3)"]]},
-  {"id":"poly","say":"f of x equals x squared plus 3 x minus 5","expect":[["f(x)=x^2+3x-5"]]},
-  {"id":"fracs","say":"a over b plus c over d","expect":[["\\frac{a}{b}+\\frac{c}{d}"]]},
-  {"id":"integral","say":"the integral from 0 to 1 of x squared d x equals one third","expect":[["\\int_0^1x^2dx=\\frac{1}{3}"]]},
-  {"id":"basel","say":"the sum from n equals 1 to infinity of 1 over n squared equals pi squared over 6","expect":[["\\sum_{n=1}^\\infty\\frac{1}{n^2}=\\frac{\\pi^2}{6}"]]},
-  {"id":"sqrt","say":"the square root of the quantity x squared plus y squared","expect":[["\\sqrt{x^2+y^2}"]]},
-  {"id":"greek","say":"alpha plus beta equals gamma","expect":[["\\alpha+\\beta=\\gamma"]]},
-  {"id":"prime","say":"f prime of x equals 2 x","expect":[["f'(x)=2x"]]},
-  {"id":"dot","say":"x dot equals negative k x","expect":[["\\dot{x}=-kx"]]},
-  {"id":"quantity","say":"the quantity x plus y, all squared","expect":[["(x+y)^2"]]},
-  {"id":"implies","say":"x squared minus 4 equals 0 would mean x equals plus or minus 2","expect":[["x^2-4=0\\implies x=\\pm2"]]},
-  {"id":"multistep","say":"2 x plus 3 equals 7. Next line. 2 x equals 4. Next line. x equals 2.","expect":[["2x+3=7","2x=4","x=2"]]},
-  {"id":"second","say":"d squared y d x squared plus y equals 0","expect":[["\\frac{d^2y}{dx^2}+y=0"]]},
-  {"id":"limit","say":"the limit as x approaches 0 of sine x over x equals 1","expect":[["\\lim_{x\\to0}\\frac{\\sin x}{x}=1"],["\\lim_{x\\to0}\\frac{\\sin(x)}{x}=1"]]},
-  {"id":"euler","say":"e to the i pi, plus 1 equals 0","expect":[["e^{i\\pi}+1=0"]]},
-  {"id":"partial","say":"partial f partial x equals 2 x y","expect":[["\\frac{\\partialf}{\\partialx}=2xy"]]},
-  {"id":"cuberoot","say":"the cube root of 27 equals 3","expect":[["\\sqrt[3]{27}=3"]]},
-  {"id":"newton","say":"x sub n plus 1 equals x sub n minus f of x sub n over f prime of x sub n","expect":[["x_{n+1}=x_n-\\frac{f(x_n)}{f'(x_n)}"]]},
-  {"id":"wrongmath","say":"2 plus 2 equals 5","expect":[["2+2=5"]]},
-  {"id":"nosimplify","say":"x squared times x cubed equals x to the fifth","expect":[["x^2(x^3)=x^5"]]},
-  {"id":"pythag","say":"a squared plus b squared equals c squared","expect":[["a^2+b^2=c^2"]]},
-  {"id":"product","say":"the quantity a plus b, times the quantity a minus b","expect":[["(a+b)(a-b)"]]},
-  {"id":"expint","say":"the integral of e to the x, d x","expect":[["\\int e^xdx"]]},
-  {"id":"pause2","say":"x plus 1 equals 3. [[slnc 900]] x equals 2.","expect":[["x+1=3","x=2"]]},
-  {"id":"edit_cubed","say":"make it cubed instead of squared","lines":["y=x^{2}+1"],"expect":[["y=x^3+1"]]},
-  {"id":"scratch","say":"scratch that","lines":["a=1","b=2"],"expect":[["a=1"]]},
-  {"id":"scratch_redo","say":"scratch that. b equals 3","lines":["a=1","b=2"],"expect":[["a=1","b=3"]]},
-  {"id":"target_replace","say":"y equals 5","lines":["x=1","y=2","z=3"],"target":2,"expect":[["x=1","y=5","z=3"]]},
-  {"id":"target_edit","say":"change the plus to a minus","lines":["x+1=2","y+1=3"],"target":1,"expect":[["x-1=2","y+1=3"]]},
-  {"id":"delete_n","say":"delete line 2","lines":["a=1","b=2","c=3"],"expect":[["a=1","c=3"]]},
-  {"id":"silence","noise":"silence","expect":"ignore"},
-  {"id":"cough","noise":"bursts","expect":"ignore"},
-  {"id":"hum","noise":"hum","expect":"ignore"}
+ {
+  "id": "demo",
+  "say": "d y d x equals x squared times x cubed",
+  "expect": [
+   [
+    "\\frac{dy}{dx}=x^2(x^3)"
+   ]
+  ]
+ },
+ {
+  "id": "poly",
+  "say": "f of x equals x squared plus 3 x minus 5",
+  "expect": [
+   [
+    "f(x)=x^2+3x-5"
+   ]
+  ]
+ },
+ {
+  "id": "fracs",
+  "say": "a over b plus c over d",
+  "expect": [
+   [
+    "\\frac{a}{b}+\\frac{c}{d}"
+   ]
+  ]
+ },
+ {
+  "id": "integral",
+  "say": "the integral from 0 to 1 of x squared d x equals one third",
+  "expect": [
+   [
+    "\\int_0^1x^2dx=\\frac{1}{3}"
+   ]
+  ]
+ },
+ {
+  "id": "basel",
+  "say": "the sum from n equals 1 to infinity of 1 over n squared equals pi squared over 6",
+  "expect": [
+   [
+    "\\sum_{n=1}^\\infty\\frac{1}{n^2}=\\frac{\\pi^2}{6}"
+   ]
+  ]
+ },
+ {
+  "id": "sqrt",
+  "say": "the square root of the quantity x squared plus y squared",
+  "expect": [
+   [
+    "\\sqrt{x^2+y^2}"
+   ]
+  ]
+ },
+ {
+  "id": "greek",
+  "say": "alpha plus beta equals gamma",
+  "expect": [
+   [
+    "\\alpha+\\beta=\\gamma"
+   ]
+  ]
+ },
+ {
+  "id": "prime",
+  "say": "f prime of x equals 2 x",
+  "expect": [
+   [
+    "f'(x)=2x"
+   ]
+  ]
+ },
+ {
+  "id": "dot",
+  "say": "x dot equals negative k x",
+  "expect": [
+   [
+    "\\dot{x}=-kx"
+   ]
+  ]
+ },
+ {
+  "id": "quantity",
+  "say": "the quantity x plus y, all squared",
+  "expect": [
+   [
+    "(x+y)^2"
+   ]
+  ]
+ },
+ {
+  "id": "implies",
+  "say": "x squared minus 4 equals 0 would mean x equals plus or minus 2",
+  "expect": [
+   [
+    "x^2-4=0\\implies x=\\pm2"
+   ]
+  ]
+ },
+ {
+  "id": "multistep",
+  "say": "2 x plus 3 equals 7. Next line. 2 x equals 4. Next line. x equals 2.",
+  "expect": [
+   [
+    "2x+3=7",
+    "2x=4",
+    "x=2"
+   ]
+  ]
+ },
+ {
+  "id": "second",
+  "say": "d squared y d x squared plus y equals 0",
+  "expect": [
+   [
+    "\\frac{d^2y}{dx^2}+y=0"
+   ]
+  ]
+ },
+ {
+  "id": "limit",
+  "say": "the limit as x approaches 0 of sine x over x equals 1",
+  "expect": [
+   [
+    "\\lim_{x\\to0}\\frac{\\sin x}{x}=1"
+   ],
+   [
+    "\\lim_{x\\to0}\\frac{\\sin(x)}{x}=1"
+   ]
+  ]
+ },
+ {
+  "id": "euler",
+  "say": "e to the i pi, plus 1 equals 0",
+  "expect": [
+   [
+    "e^{i\\pi}+1=0"
+   ]
+  ]
+ },
+ {
+  "id": "partial",
+  "say": "partial f partial x equals 2 x y",
+  "expect": [
+   [
+    "\\frac{\\partialf}{\\partialx}=2xy"
+   ]
+  ]
+ },
+ {
+  "id": "cuberoot",
+  "say": "the cube root of 27 equals 3",
+  "expect": [
+   [
+    "\\sqrt[3]{27}=3"
+   ]
+  ]
+ },
+ {
+  "id": "newton",
+  "say": "x sub n plus 1 equals x sub n minus f of x sub n over f prime of x sub n",
+  "expect": [
+   [
+    "x_{n+1}=x_n-\\frac{f(x_n)}{f'(x_n)}"
+   ]
+  ]
+ },
+ {
+  "id": "wrongmath",
+  "say": "2 plus 2 equals 5",
+  "expect": [
+   [
+    "2+2=5"
+   ]
+  ]
+ },
+ {
+  "id": "nosimplify",
+  "say": "x squared times x cubed equals x to the fifth",
+  "expect": [
+   [
+    "x^2(x^3)=x^5"
+   ]
+  ]
+ },
+ {
+  "id": "pythag",
+  "say": "a squared plus b squared equals c squared",
+  "expect": [
+   [
+    "a^2+b^2=c^2"
+   ]
+  ]
+ },
+ {
+  "id": "product",
+  "say": "the quantity a plus b, times the quantity a minus b",
+  "expect": [
+   [
+    "(a+b)(a-b)"
+   ]
+  ]
+ },
+ {
+  "id": "expint",
+  "say": "the integral of e to the x, d x",
+  "expect": [
+   [
+    "\\int e^xdx"
+   ]
+  ]
+ },
+ {
+  "id": "pause2",
+  "say": "x plus 1 equals 3. [[slnc 900]] x equals 2.",
+  "expect": [
+   [
+    "x+1=3",
+    "x=2"
+   ]
+  ]
+ },
+ {
+  "id": "edit_cubed",
+  "say": "make it cubed instead of squared",
+  "lines": [
+   "y=x^{2}+1"
+  ],
+  "expect": [
+   [
+    "y=x^3+1"
+   ]
+  ]
+ },
+ {
+  "id": "scratch",
+  "say": "scratch that",
+  "lines": [
+   "a=1",
+   "b=2"
+  ],
+  "expect": [
+   [
+    "a=1"
+   ]
+  ]
+ },
+ {
+  "id": "scratch_redo",
+  "say": "scratch that. b equals 3",
+  "lines": [
+   "a=1",
+   "b=2"
+  ],
+  "expect": [
+   [
+    "a=1",
+    "b=3"
+   ]
+  ]
+ },
+ {
+  "id": "target_replace",
+  "say": "y equals 5",
+  "lines": [
+   "x=1",
+   "y=2",
+   "z=3"
+  ],
+  "target": 2,
+  "expect": [
+   [
+    "x=1",
+    "y=5",
+    "z=3"
+   ]
+  ]
+ },
+ {
+  "id": "target_edit",
+  "say": "change the plus to a minus",
+  "lines": [
+   "x+1=2",
+   "y+1=3"
+  ],
+  "target": 1,
+  "expect": [
+   [
+    "x-1=2",
+    "y+1=3"
+   ]
+  ]
+ },
+ {
+  "id": "delete_n",
+  "say": "delete line 2",
+  "lines": [
+   "a=1",
+   "b=2",
+   "c=3"
+  ],
+  "expect": [
+   [
+    "a=1",
+    "c=3"
+   ]
+  ]
+ },
+ {
+  "id": "silence",
+  "noise": "silence",
+  "expect": "ignore"
+ },
+ {
+  "id": "cough",
+  "noise": "bursts",
+  "expect": "ignore"
+ },
+ {
+  "id": "hum",
+  "noise": "hum",
+  "expect": "ignore"
+ },
+ {
+  "id": "chatter",
+  "text": "hello can you hear me",
+  "textOnly": true,
+  "expect": "ignore"
+ },
+ {
+  "id": "filler",
+  "text": "um okay hmm",
+  "textOnly": true,
+  "expect": "ignore"
+ },
+ {
+  "id": "misheard_x",
+  "text": "why equals ex squared plus 1",
+  "textOnly": true,
+  "expect": [
+   [
+    "y=x^2+1"
+   ]
+  ]
+ },
+ {
+  "id": "google_fmt",
+  "text": "dy/dx = x^2 times x^3",
+  "textOnly": true,
+  "expect": [
+   [
+    "\\frac{dy}{dx}=x^2(x^3)"
+   ]
+  ]
+ }
 ]

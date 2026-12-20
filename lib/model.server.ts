@@ -12,7 +12,7 @@ export class ModelError extends Error {
 }
 
 export async function transcribe(req: DictateRequest, model: string): Promise<DictateResult> {
-  const key = process.env.OPENROUTER_API_KEY;
+  const key = process.env.OPENROUTER_API_KEY?.trim();
   if (!key) throw new ModelError("OPENROUTER_API_KEY is not set", 500);
   const started = Date.now();
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -44,7 +44,11 @@ export async function transcribe(req: DictateRequest, model: string): Promise<Di
   });
   const modelMs = Date.now() - started;
   const body = await res.text();
-  if (!res.ok) throw new ModelError(`OpenRouter ${res.status}: ${body.slice(0, 400)}`);
+  if (!res.ok) {
+    // Shape only, never the key itself: helps tell a malformed key from a revoked one.
+    const shape = res.status === 401 ? ` (key shape: sk-or-v1 prefix ${key.startsWith("sk-or-v1-")}, length ${key.length})` : "";
+    throw new ModelError(`OpenRouter ${res.status}: ${body.slice(0, 400)}${shape}`);
+  }
   let content: unknown;
   try {
     content = JSON.parse(body).choices?.[0]?.message?.content;

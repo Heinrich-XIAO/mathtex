@@ -8,7 +8,7 @@ import { RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt } from "./prompt";
  * Chosen from bench results (see README); override with the CLAUDE_MODEL env var.
  * A ":fast" suffix asks for fast mode (higher output speed at a higher price).
  */
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5:fast";
 
 export type TextRequest = { transcript: string; lines: string[]; target: number; context: string };
 

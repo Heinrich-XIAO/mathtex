@@ -1,0 +1,11 @@
+[
+ {
+  "model": "claude-haiku-5-5",
+  "accuracy": "34/34",
+  "errors": 0,
+  "p50_model_ms": 938,
+  "p90_model_ms": 1488,
+  "p50_total_ms": 1057,
+  "p50_first_token_ms": 632
+ }
+]

@@ -8,14 +8,46 @@ import { resolve } from "node:path";
 const args = process.argv.slice(2);
 const wav = resolve(args[0]);
 const url = args[1] && !args[1].startsWith("--") ? args[1] : "https://mathtex.vercel.app/";
+// Make the fake mic start the clip when the take starts: keep the page from warming the mic early.
 const shot = args.includes("--shot") ? args[args.indexOf("--shot") + 1] : null;
 const storage = args.includes("--state") ? args[args.indexOf("--state") + 1] : null;
 const clipMs = ((statSync(wav).size - 44) / 32000) * 1000;
 
+// --chrome: real Google Chrome (its speech recognizer works; Chromium's doesn't), in a visible window.
+const realChrome = args.includes("--chrome");
 const browser = await chromium.launch({
+  ...(realChrome ? { channel: "chrome", headless: false } : {}),
   args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}%noloop`, "--autoplay-policy=no-user-gesture-required"],
 });
 const context = await browser.newContext({ permissions: ["microphone", "clipboard-read", "clipboard-write"], ...(storage ? { storageState: storage } : {}) });
+// --say "<words>": a stand-in recognizer (Chrome's refuses automated sessions)
+// that streams the words while the key is held and finalises them 300 ms after release.
+const sayText = args.includes("--say") ? args[args.indexOf("--say") + 1] : null;
+if (sayText) {
+  await context.addInitScript((words) => {
+    class FakeRecognition {
+      constructor() { this.continuous = false; this.interimResults = false; this.lang = ""; }
+      start() {
+        const parts = words.split(" ");
+        let i = 0;
+        this.timer = setInterval(() => {
+          if (i < parts.length) i++;
+          this.onresult?.({ results: [Object.assign([{ transcript: parts.slice(0, i).join(" ") }], { isFinal: false })] });
+        }, 180);
+      }
+      stop() {
+        clearInterval(this.timer);
+        setTimeout(() => {
+          this.onresult?.({ results: [Object.assign([{ transcript: words }], { isFinal: true })] });
+          this.onend?.();
+        }, 300);
+      }
+      abort() { clearInterval(this.timer); this.onend?.(); }
+    }
+    window.SpeechRecognition = FakeRecognition;
+    window.webkitSpeechRecognition = FakeRecognition;
+  }, sayText);
+}
 const page = await context.newPage();
 page.on("console", (m) => m.text().startsWith("[mathtex]") && console.error(m.text().slice(0, 300)));
 await page.goto(url, { waitUntil: "networkidle" });

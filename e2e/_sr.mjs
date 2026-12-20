@@ -1,0 +1,22 @@
+import { chromium } from "playwright";
+const wav = process.argv[2];
+const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}`] });
+const ctx = await b.newContext({ permissions: ["microphone"] });
+const p = await ctx.newPage();
+await p.goto("https://mathtex.vercel.app/");
+const r = await p.evaluate(() => new Promise((res) => {
+  const log = [];
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) return res(["no SR"]);
+  const rec = new R(); rec.continuous = true; rec.interimResults = true; rec.lang = "en-US";
+  rec.onstart = () => log.push("start");
+  rec.onaudiostart = () => log.push("audiostart");
+  rec.onspeechstart = () => log.push("speechstart");
+  rec.onresult = (e) => log.push("result:" + Array.from(e.results).map((x) => x[0].transcript).join("|"));
+  rec.onerror = (e) => log.push("error:" + e.error);
+  rec.onend = () => { log.push("end"); res(log); };
+  rec.start();
+  setTimeout(() => rec.stop(), 8000);
+}));
+console.log(r.join("\n"));
+await b.close();

@@ -23,14 +23,15 @@ const FINISH_TIMEOUT_MS = 1500;
 export type Transcriber = {
   available: boolean;
   start(): void;
-  finish(): Promise<string>;
+  /** The final transcript, and the recognizer's error if it failed (e.g. "network", "not-allowed"). */
+  finish(): Promise<{ text: string; error: string | null }>;
   cancel(): void;
 };
 
 export function liveTranscriber(onText: (text: string) => void): Transcriber {
   const g = globalThis as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
   const Ctor = g.SpeechRecognition ?? g.webkitSpeechRecognition;
-  if (!Ctor) return { available: false, start() {}, finish: async () => "", cancel() {} };
+  if (!Ctor) return { available: false, start() {}, finish: async () => ({ text: "", error: null }), cancel() {} };
 
   let rec: SR | null = null;
   let holding = false;
@@ -38,6 +39,7 @@ export function liveTranscriber(onText: (text: string) => void): Transcriber {
   let committed = "";
   let current = "";
   let ended: (() => void) | null = null;
+  let error: string | null = null;
   const text = () => `${committed} ${current}`.replace(/\s+/g, " ").trim();
 
   const open = () => {
@@ -52,13 +54,15 @@ export function liveTranscriber(onText: (text: string) => void): Transcriber {
       onText(text());
     };
     r.onerror = (e) => {
-      if (e.error !== "no-speech" && e.error !== "aborted") console.warn("[mathtex] speech recognizer:", e.error);
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      error = e.error;
+      console.warn("[mathtex] speech recognizer:", e.error);
     };
     r.onend = () => {
       committed = text();
       current = "";
       // Chrome ends a session after a pause; keep listening while the key is still held.
-      if (holding && rec === r) {
+      if (holding && rec === r && !error) {
         try {
           r.start();
           return;
@@ -74,6 +78,7 @@ export function liveTranscriber(onText: (text: string) => void): Transcriber {
     available: true,
     start() {
       holding = true;
+      error = null;
       committed = "";
       current = "";
       try {
@@ -85,14 +90,14 @@ export function liveTranscriber(onText: (text: string) => void): Transcriber {
     finish() {
       holding = false;
       const r = rec;
-      if (!r) return Promise.resolve(text());
-      return new Promise<string>((resolve) => {
+      if (!r) return Promise.resolve({ text: text(), error });
+      return new Promise((resolve) => {
         const timer = setTimeout(() => done(), FINISH_TIMEOUT_MS);
         const done = () => {
           clearTimeout(timer);
           ended = null;
           rec = null;
-          resolve(text());
+          resolve({ text: text(), error });
         };
         ended = done;
         try {

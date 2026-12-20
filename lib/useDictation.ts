@@ -149,9 +149,11 @@ export function useDictation() {
     }
     if (transcriber.current?.available) {
       setPhase("working");
-      const transcript = await transcriber.current.finish();
+      const { text: transcript, error } = await transcriber.current.finish();
       if (!transcript) {
         back();
+        if (error === "not-allowed" || error === "service-not-allowed") return say("Speech recognition is blocked. Allow the microphone for this site — nothing changed.");
+        if (error) return say(`This browser’s speech recognizer isn’t working (${error}). Try Chrome or Safari — nothing changed.`);
         return say("Didn’t catch any words — nothing changed.");
       }
       setLive(transcript);

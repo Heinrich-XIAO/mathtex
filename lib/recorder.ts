@@ -1,8 +1,9 @@
 /**
- * Push-to-talk capture. Records raw PCM through an AudioWorklet and encodes a
- * 16 kHz mono WAV on release. The whole take is kept: no silence trimming.
- * The mic stays open for a short while after a take so the next press starts
- * instantly, then it is released.
+ * Push-to-talk level meter and silence check. Listens to the mic through an
+ * AudioWorklet while the key is held so the pill can show a live level and a
+ * silent take can be discarded before anything is sent. (Speech itself goes
+ * through the browser's recognizer.) The mic stays open for a short while
+ * after a take so the next press starts instantly, then it is released.
  */
 
 const WORKLET = `
@@ -16,13 +17,11 @@ class Tap extends AudioWorkletProcessor {
 registerProcessor("tap", Tap);
 `;
 
-const TARGET_RATE = 16000;
 const KEEP_WARM_MS = 20000;
 
 export type Take = {
-  wavBase64: string;
   durationMs: number;
-  /** Fraction of 20 ms frames that look like voice energy. */
+  /** Fraction of audio blocks with voice-level energy. */
   voicedRatio: number;
   peak: number;
 };
@@ -32,7 +31,8 @@ export class Recorder {
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
-  private chunks: Float32Array[] = [];
+  /** Stats per audio block (128 samples) for the current take; the audio itself is not kept. */
+  private frames = { voiced: 0, total: 0, peak: 0, samples: 0 };
   private recording = false;
   private coolTimer: ReturnType<typeof setTimeout> | null = null;
   /** Live input level 0..1 for the UI meter. */
@@ -40,7 +40,7 @@ export class Recorder {
 
   async start(): Promise<void> {
     if (this.coolTimer) clearTimeout(this.coolTimer);
-    this.chunks = [];
+    this.frames = { voiced: 0, total: 0, peak: 0, samples: 0 };
     this.recording = true;
     await this.ensureOpen();
     if (this.ctx?.state === "suspended") await this.ctx.resume();
@@ -61,8 +61,15 @@ export class Recorder {
       const data = e.data;
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-      this.level = this.level * 0.7 + Math.min(1, Math.sqrt(sum / data.length) * 6) * 0.3;
-      if (this.recording) this.chunks.push(data);
+      const rms = Math.sqrt(sum / data.length);
+      this.level = this.level * 0.7 + Math.min(1, rms * 6) * 0.3;
+      if (this.recording) {
+        const f = this.frames;
+        f.samples += data.length;
+        f.total++;
+        if (rms > 0.01) f.voiced++;
+        for (let i = 0; i < data.length; i++) f.peak = Math.max(f.peak, Math.abs(data[i]));
+      }
     };
     this.source.connect(this.node);
     // Some browsers only pull audio through nodes that reach the destination.
@@ -76,23 +83,12 @@ export class Recorder {
     this.recording = false;
     this.coolTimer = setTimeout(() => this.close(), KEEP_WARM_MS);
     if (!this.ctx) return null;
-    const rate = this.ctx.sampleRate;
-    const total = this.chunks.reduce((n, c) => n + c.length, 0);
-    const pcm = new Float32Array(total);
-    let off = 0;
-    for (const c of this.chunks) {
-      pcm.set(c, off);
-      off += c.length;
-    }
-    this.chunks = [];
-    const down = downsample(pcm, rate, TARGET_RATE);
-    const { voicedRatio, peak } = analyse(down, TARGET_RATE);
-    return { wavBase64: toBase64(encodeWav(down, TARGET_RATE)), durationMs: (down.length / TARGET_RATE) * 1000, voicedRatio, peak };
+    const f = this.frames;
+    return { durationMs: (f.samples / this.ctx.sampleRate) * 1000, voicedRatio: f.total ? f.voiced / f.total : 0, peak: f.peak };
   }
 
   cancel() {
     this.recording = false;
-    this.chunks = [];
   }
 
   close() {
@@ -106,66 +102,4 @@ export class Recorder {
     this.source = null;
     this.level = 0;
   }
-}
-
-function downsample(input: Float32Array, from: number, to: number): Float32Array {
-  if (from === to) return input;
-  const ratio = from / to;
-  const out = new Float32Array(Math.floor(input.length / ratio));
-  for (let i = 0; i < out.length; i++) {
-    // Box filter over the source window: cheap anti-aliasing.
-    const a = Math.floor(i * ratio);
-    const b = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let s = 0;
-    for (let j = a; j < b; j++) s += input[j];
-    out[i] = s / Math.max(1, b - a);
-  }
-  return out;
-}
-
-function analyse(pcm: Float32Array, rate: number) {
-  const frame = Math.round(rate * 0.02);
-  let voiced = 0;
-  let frames = 0;
-  let peak = 0;
-  for (let i = 0; i + frame <= pcm.length; i += frame) {
-    let sum = 0;
-    for (let j = i; j < i + frame; j++) {
-      sum += pcm[j] * pcm[j];
-      peak = Math.max(peak, Math.abs(pcm[j]));
-    }
-    if (Math.sqrt(sum / frame) > 0.01) voiced++;
-    frames++;
-  }
-  return { voicedRatio: frames ? voiced / frames : 0, peak };
-}
-
-function encodeWav(pcm: Float32Array, rate: number): Uint8Array {
-  const buf = new ArrayBuffer(44 + pcm.length * 2);
-  const v = new DataView(buf);
-  const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, "RIFF");
-  v.setUint32(4, 36 + pcm.length * 2, true);
-  str(8, "WAVE");
-  str(12, "fmt ");
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true);
-  v.setUint32(28, rate * 2, true);
-  v.setUint16(32, 2, true);
-  v.setUint16(34, 16, true);
-  str(36, "data");
-  v.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) {
-    const s = Math.max(-1, Math.min(1, pcm[i]));
-    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-  return new Uint8Array(buf);
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
 }

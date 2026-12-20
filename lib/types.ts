@@ -38,8 +38,8 @@ export type DictateResult = {
 };
 
 export type DictateRequest = {
-  /** base64 16 kHz mono 16-bit WAV */
-  audio: string;
+  /** What the browser's speech recognizer heard. */
+  transcript: string;
   lines: string[];
   /** 1-based line the student aimed the take at, or 0. */
   target: number;

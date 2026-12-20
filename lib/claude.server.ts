@@ -1,11 +1,14 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
-import { parseModelJson, type StreamEvent } from "./model.server";
+import { parseModelJson, type StreamEvent } from "./parse";
 import { RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt } from "./prompt";
 
-/** Chosen from bench/run-text.mjs results (see README); override with the CLAUDE_MODEL env var. */
-export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
+/**
+ * Chosen from bench results (see README); override with the CLAUDE_MODEL env var.
+ * A ":fast" suffix asks for fast mode (higher output speed at a higher price).
+ */
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
 export type TextRequest = { transcript: string; lines: string[]; target: number; context: string };
 
@@ -31,9 +34,11 @@ export function claudeStream(req: TextRequest, model: string): ReadableStream<Ui
       const started = Date.now();
       try {
         client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY?.trim(), maxRetries: 1 });
-        const s = modelSettings(model);
+        const [id, variant] = model.split(":");
+        const s = modelSettings(id);
         const stream = client.beta.messages.stream({
-          model,
+          model: id,
+          ...(variant === "fast" ? { speed: "fast" as const } : {}),
           max_tokens: 4000,
           ...(s.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
           ...(s.thinking ? { thinking: s.thinking } : {}),

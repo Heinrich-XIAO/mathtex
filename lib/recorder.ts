@@ -1,10 +1,11 @@
 /**
- * Push-to-talk level meter and silence check. Listens to the mic through an
- * AudioWorklet while the key is held so the pill can show a live level and a
- * silent take can be discarded before anything is sent. (Speech itself goes
- * through the browser's recognizer.) The mic stays open for a short while
+ * Push-to-talk recorder. Listens to the mic through an AudioWorklet while the
+ * key is held, so the pill can show a live level, a silent take can be
+ * discarded before anything is sent, and the take can go to the server as a
+ * 16 kHz WAV for cloud transcription. The mic stays open for a short while
  * after a take so the next press starts instantly, then it is released.
  */
+import { encodeWav16k } from "./wav";
 
 const WORKLET = `
 class Tap extends AudioWorkletProcessor {
@@ -18,12 +19,16 @@ registerProcessor("tap", Tap);
 `;
 
 const KEEP_WARM_MS = 20000;
+/** Longer takes send no audio, which keeps the request under Vercel's 4.5 MB body limit. */
+const MAX_WAV_MS = 120000;
 
 export type Take = {
   durationMs: number;
   /** Fraction of audio blocks with voice-level energy. */
   voicedRatio: number;
   peak: number;
+  /** The whole take as 16 kHz mono 16-bit WAV, or null when it ran past MAX_WAV_MS. */
+  wav: Blob | null;
 };
 
 export class Recorder {
@@ -31,8 +36,9 @@ export class Recorder {
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
-  /** Stats per audio block (128 samples) for the current take; the audio itself is not kept. */
+  /** Stats per audio block (128 samples) for the current take. */
   private frames = { voiced: 0, total: 0, peak: 0, samples: 0 };
+  private blocks: Float32Array[] = [];
   private recording = false;
   private coolTimer: ReturnType<typeof setTimeout> | null = null;
   /** Live input level 0..1 for the UI meter. */
@@ -41,6 +47,7 @@ export class Recorder {
   async start(): Promise<void> {
     if (this.coolTimer) clearTimeout(this.coolTimer);
     this.frames = { voiced: 0, total: 0, peak: 0, samples: 0 };
+    this.blocks = [];
     this.recording = true;
     await this.ensureOpen();
     if (this.ctx?.state === "suspended") await this.ctx.resume();
@@ -65,6 +72,7 @@ export class Recorder {
       this.level = this.level * 0.7 + Math.min(1, rms * 6) * 0.3;
       if (this.recording) {
         const f = this.frames;
+        if (this.ctx && f.samples <= (this.ctx.sampleRate * MAX_WAV_MS) / 1000) this.blocks.push(data);
         f.samples += data.length;
         f.total++;
         if (rms > 0.01) f.voiced++;
@@ -84,11 +92,15 @@ export class Recorder {
     this.coolTimer = setTimeout(() => this.close(), KEEP_WARM_MS);
     if (!this.ctx) return null;
     const f = this.frames;
-    return { durationMs: (f.samples / this.ctx.sampleRate) * 1000, voicedRatio: f.total ? f.voiced / f.total : 0, peak: f.peak };
+    const durationMs = (f.samples / this.ctx.sampleRate) * 1000;
+    const wav = durationMs > MAX_WAV_MS ? null : new Blob([encodeWav16k(this.blocks, this.ctx.sampleRate)], { type: "audio/wav" });
+    this.blocks = [];
+    return { durationMs, voicedRatio: f.total ? f.voiced / f.total : 0, peak: f.peak, wav };
   }
 
   cancel() {
     this.recording = false;
+    this.blocks = [];
   }
 
   close() {

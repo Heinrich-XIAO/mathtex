@@ -8,7 +8,8 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 
 - **Next.js 16 (App Router) on Vercel.** The project already deploys from this repo. One framework covers the page and the server route that holds the API key.
 - **KaTeX** for rendering: fast, synchronous, and it covers the LaTeX subset that spoken math needs.
-- **Speech: the browser's own speech recognizer** (the Web Speech API, in Chrome, Edge and Safari). It streams a live transcript into the pill while the key is held. On release, its final transcript goes to `/api/dictate`. The owner chose the Claude API, and Claude does not accept audio, so the browser does the listening. Firefox has no recognizer: MathTex shows a banner there asking for Chrome, Edge or Safari. Note that Chrome's recognizer sends audio to Google's servers.
+- **Speech: Whisper large v3 turbo on free cloud tiers, with the browser's recognizer as the fallback.** While the key is held, the browser's own speech recognizer (the Web Speech API, in Chrome, Edge and Safari) streams a live transcript into the pill, and the recorder keeps the audio. On release, the browser posts the take to `/api/dictate` as multipart: a 16 kHz mono WAV (`audio`) and the recognizer's final transcript with the document state (`meta`). The server sends the WAV to Whisper large v3 turbo on Groq, then on Cloudflare Workers AI, each with a 5 s timeout, and gives Claude the first non-empty transcript. If no provider is configured, a provider fails, or a free quota is spent, the server uses the recognizer's transcript instead. Takes over 120 s send no audio and use the recognizer's transcript, which keeps the request under Vercel's 4.5 MB body limit. The route still accepts the old JSON body (bench, iOS). On iOS the recognizer needs the microphone to itself, so iOS sends the recognizer's transcript only. Firefox has no recognizer: it records and sends audio only, and if no cloud provider hears words, a banner says so. The `done` event reports `heard` (`groq`, `cloudflare` or `browser`) and `sttMs`. Note that Chrome's recognizer sends audio to Google's servers.
+- **Free tiers, as of 2026-12 (they change).** Cloudflare Workers AI gives 10,000 neurons a day free, and whisper-large-v3-turbo costs 46.63 neurons per audio minute, which is about 214 minutes a day. Groq's free plan was reported in December 2026 at about 100 requests a day and 7,200 audio seconds a day for this model (older reports say 2,000 requests a day). Check the Limits page in the Groq console. Neither provider bills on the free plan: over the limit they answer 429, and the route falls back. Latency and accuracy of the cloud transcription have not been measured yet.
 - **LaTeX: Claude Opus 5.5 in fast mode through the Anthropic API** (owner's choice: Claude only, no OpenRouter). The server sends the transcript, the document's current lines, and its background material. Claude returns JSON through structured outputs: a transcript, an `ignore` flag, and ops (`add` / `replace` / `delete`). One call covers LaTeX, multi-line takes, voice edits and uncertainty. The tokens stream back as NDJSON. Opus 5.5 can't turn thinking off, so the request uses `effort: low`. It also carries server-side refusal fallbacks (`fallbacks: "default"`). The system prompt is marked for prompt caching, but at about 2k tokens it may be under the model's minimum cacheable length, in which case it is not cached.
 - **Why this model, measured.** `node bench/run.mjs` sends 34 recognizer-style transcripts to the deployed route and scores the results against the expected LaTeX. The cases cover powers, fractions, derivatives, integrals, sums, roots, Greek letters, primes and dots, "the quantity", "would mean", multi-line takes, "scratch that", "make it cubed", per-line targets, misheard words ("why equals ex squared") and non-math chatter.
 
@@ -27,10 +28,10 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 - **"times"** is written as juxtaposition. The right factor gets parentheses when juxtaposition would merge it with the left factor (`x^{2}(x^{3})`, `2(3)`). `\cdot` is used only when the student says "dot", and `\times` only for "cross" or "times sign".
 - **New lines** start at "next line", "new line", "next step", "then", or a clear pause between complete statements. "implies" and "would mean" stay on the same line as ⟹.
 - **Per-line mic:** hold the small mic on a line. Edit instructions ("make it cubed") change that line. Plain dictation replaces that line.
-- **Discards.** A take is discarded in the browser if it is shorter than 0.3 s, has almost no voice energy, or the recognizer heard no words. The model can also mark a take as `ignore` (filler words, unrelated talk). Changes that would leave the document as it was are discarded too. Every discard shows a banner that ends "nothing changed". A failed request shows a banner with **Retry**, which resends the same transcript. A recognizer error is named in the banner.
-- **No trimming.** Nothing is cut from a take: the recognizer listens for the whole time the key is held. When Chrome ends a recognizer session during a pause, MathTex restarts it and keeps the earlier words.
+- **Discards.** A take is discarded in the browser if it is shorter than 0.3 s or has almost no voice energy. When the take carries audio, the server decides whether it holds words: if neither the cloud transcriber nor the recognizer heard any, it answers "no words". Without audio (iOS), the browser discards a take the recognizer heard no words in. The model can also mark a take as `ignore` (filler words, unrelated talk). Changes that would leave the document as it was are discarded too. Every discard shows a banner that ends "nothing changed". A failed request shows a banner with **Retry**, which resends the same take (audio and transcript). A recognizer error is named in the banner.
+- **No trimming.** Nothing is cut from a take: the recognizer listens and the recorder records for the whole time the key is held. When Chrome ends a recognizer session during a pause, MathTex restarts it and keeps the earlier words.
 - **Serial takes.** If a new take is released while one is still processing, it waits, so its line numbers refer to the document after the earlier take landed.
-- **Mic warm-up.** The level meter's microphone stays open for 20 s after a take, so the next press starts instantly. Then it is released. Nothing is sent unless the key is held. On iOS the meter is off, because only one of the meter and the recognizer can use the microphone there.
+- **Mic warm-up.** The recorder's microphone stays open for 20 s after a take, so the next press starts instantly. Then it is released. Nothing is recorded or sent unless the key is held. On iOS the recorder and its meter are off, because only one of the recorder and the recognizer can use the microphone there.
 - **Copy all** produces one `\[ … \]` per line, separated by blank lines. This pastes into LaTeX, MathJax and KaTeX Markdown.
 - **Undo/redo** covers line changes per document, keeps 100 steps, and is stored in localStorage, so it survives a reload.
 - **Verdicts.** Lines that a take added or changed get ✓/✗ buttons. On touch you swipe right or left, and on a keyboard you press → or ←. ✗ opens an optional "what was wrong?" field. Each verdict stores the LaTeX, the transcript, the model, the reason, and `decisionMs` (from the line appearing to the decision). Verdicts queue in localStorage and are uploaded to Convex.
@@ -51,7 +52,7 @@ Live: https://mathtex.vercel.app (pushing `main` deploys).
 
 ### Verification, and its one gap
 
-Chrome's speech service refuses sessions from automated Chrome: it answers with `error:network`. So the automated voice test (`e2e/voice.mjs --say "…"`) cannot use the real recognizer. Instead it puts a stand-in recognizer into the real deployed page. The stand-in streams the words while space is held and gives the final transcript 300 ms after release. Everything after the recognizer is real: the mic level and silence check (a real WAV file played as Chromium's microphone), the API route, Claude, the rendering, and the document state. The recognizer itself still needs one check by a person: hold space in Chrome or Safari and speak. Each take logs its timings to the browser console as `[mathtex] take`.
+Chrome's speech service refuses sessions from automated Chrome: it answers with `error:network`. So the automated voice test (`e2e/voice.mjs --say "…"`) cannot use the real recognizer. Instead it puts a stand-in recognizer into the real deployed page. The stand-in streams the words while space is held and gives the final transcript 300 ms after release. Everything else is real: a real WAV file played as Chromium's microphone, the mic level and silence check, the recorded audio and its cloud transcription, the API route, Claude, the rendering, and the document state. With `--no-say` the stand-in hears nothing, so a rendered line proves that the cloud transcriber alone heard the clip. The script prints the take's `heard` and `sttMs`. The cloud path has not yet run against real provider keys. The browser recognizer itself still needs one check by a person: hold space in Chrome or Safari and speak. Each take logs its timings to the browser console as `[mathtex] take`.
 
 ## Develop
 
@@ -59,10 +60,11 @@ Chrome's speech service refuses sessions from automated Chrome: it answers with 
 npm install
 npx convex dev         # local Convex backend (CONVEX_AGENT_MODE=anonymous works without an account)
 npm run dev            # http://localhost:3000 (the model needs ANTHROPIC_API_KEY in .env.local)
-npm test               # unit tests (ops, equation splitting)
+npm test               # unit tests (ops, equation splitting, WAV encoding, transcriber fallback)
 node e2e/ui.mjs <url>  # documents, dialogs, undo/redo across reload, long-equation fit, PWA
 node e2e/sync.mjs <url> # two browsers, one workspace: edits and deletes propagate
 node e2e/voice.mjs bench/clips/demo__Samantha.wav --say "dy dx equals x squared times x cubed" [url]
+node e2e/voice.mjs bench/clips/demo__Samantha.wav --no-say [url]   # cloud transcriber only
 ```
 
 ### Benchmark
@@ -76,4 +78,10 @@ bench/make-clips.sh    # WAV clips (macOS voices plus noise) used as the fake mi
 
 ## Secrets
 
-`ANTHROPIC_API_KEY` and `BENCH_TOKEN` are Vercel environment variables, read only on the server. Neither appears in the repo or the browser bundle. The old `OPENROUTER_API_KEY` is still set on Vercel but nothing reads it.
+`ANTHROPIC_API_KEY` and `BENCH_TOKEN` are Vercel environment variables, read only on the server. Neither appears in the repo or the browser bundle.
+
+Cloud transcription uses these optional server variables. With none set, the app behaves exactly as before and uses the browser's recognizer.
+
+- `GROQ_API_KEY`: a Groq API key on the free plan.
+- `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a Cloudflare account and an API token with Workers AI permission.
+- `STT_PROVIDERS`: the order to try providers, as a comma list. The default is `groq,cloudflare`. Leave a provider out to skip it. The old `OPENROUTER_API_KEY` is still set on Vercel but nothing reads it.

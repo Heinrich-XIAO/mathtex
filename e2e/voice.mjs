@@ -1,6 +1,6 @@
 // Real voice round trip through the deployed UI: Chromium's fake microphone
 // plays a WAV file while the script holds space, then reports what rendered.
-// usage: node e2e/voice.mjs <wav> [url] [--lines-before N] [--shot out.png]
+// usage: node e2e/voice.mjs <wav> [url] [--say "<words>" | --no-say] [--shot out.png]
 import { chromium } from "playwright";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,13 +22,14 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ permissions: ["microphone", "clipboard-read", "clipboard-write"], ...(storage ? { storageState: storage } : {}) });
 // --say "<words>": a stand-in recognizer (Chrome's refuses automated sessions)
 // that streams the words while the key is held and finalises them 300 ms after release.
-const sayText = args.includes("--say") ? args[args.indexOf("--say") + 1] : null;
-if (sayText) {
+// --no-say: the stand-in hears nothing, so any words must come from the cloud transcriber.
+const sayText = args.includes("--no-say") ? "" : args.includes("--say") ? args[args.indexOf("--say") + 1] : null;
+if (sayText !== null) {
   await context.addInitScript((words) => {
     class FakeRecognition {
       constructor() { this.continuous = false; this.interimResults = false; this.lang = ""; }
       start() {
-        const parts = words.split(" ");
+        const parts = words ? words.split(" ") : [];
         let i = 0;
         this.timer = setInterval(() => {
           if (i < parts.length) i++;
@@ -72,5 +73,5 @@ const banner = await page.locator(".banner").textContent().catch(() => null);
 const timings = await page.evaluate(() => window.__mathtexTimings ?? []);
 if (shot) await page.screenshot({ path: shot });
 if (storage) await context.storageState({ path: storage });
-console.log(JSON.stringify({ outcome, before, lines, banner, timings, wallMs: wall }, null, 1));
+console.log(JSON.stringify({ outcome, before, lines, banner, heard: timings.at(-1)?.heard ?? null, sttMs: timings.at(-1)?.sttMs ?? null, timings, wallMs: wall }, null, 1));
 await browser.close();

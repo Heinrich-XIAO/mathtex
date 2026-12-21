@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { liveTranscriber, type Transcriber } from "./live";
 import { applyOps } from "./ops";
 import { Recorder } from "./recorder";
+import type { DictateResult } from "./types";
 import { commitLines, getState } from "./store";
 import { readDictation } from "./stream";
 
@@ -14,7 +15,10 @@ const MIN_TAKE_MS = 300;
 
 export type Fresh = Record<string, { shownAt: number; model: string }>;
 
-export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; model: string; transcript: string };
+export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; model: string; transcript: string } & Pick<DictateResult, "heard" | "sttMs">;
+
+/** What a take sends: the recognizer's transcript, plus the audio when the Recorder captured it. */
+type Heard = { transcript: string; wav: Blob | null };
 
 /** iOS lets only one of the speech recognizer and getUserMedia hold the mic. */
 const iosLike = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -58,7 +62,7 @@ export function useDictation() {
   const say = useCallback((text: string, action?: Banner["action"]) => setBanner({ id: Date.now(), text, action }), []);
 
   const send = useCallback(
-    (transcript: string, docId: string, targetLine: number, released: number) => {
+    (heard: Heard, docId: string, targetLine: number, released: number) => {
       inflight.current++;
       setPhase("working");
       const run = async () => {
@@ -66,11 +70,15 @@ export function useDictation() {
         if (!doc) return;
         const sentIds = doc.lines.map((l) => l.id);
         try {
-          const res = await fetch("/api/dictate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ transcript, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context }),
-          });
+          const meta = JSON.stringify({ transcript: heard.transcript, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context });
+          let init: RequestInit = { headers: { "Content-Type": "application/json" }, body: meta };
+          if (heard.wav) {
+            const form = new FormData();
+            form.append("audio", heard.wav, "take.wav");
+            form.append("meta", meta);
+            init = { body: form };
+          }
+          const res = await fetch("/api/dictate", { method: "POST", ...init });
           const data = await readDictation(res, (partial) => setLive(partial));
           const current = getState().docs.find((d) => d.id === docId)?.lines ?? [];
           const next = applyOps(current, data.ops, data.transcript, sentIds);
@@ -84,13 +92,16 @@ export function useDictation() {
             const shownAt = Date.now();
             setFresh(Object.fromEntries(after.filter((l) => before.get(l.id) !== l.latex).map((l) => [l.id, { shownAt, model: data.model }])));
           }
-          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, transcript: data.transcript };
+          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, transcript: data.transcript, heard: data.heard, sttMs: data.sttMs };
           const w = window as unknown as { __mathtexTimings?: Timing[] };
           (w.__mathtexTimings ??= []).push(timing);
           console.info("[mathtex] take", JSON.stringify(timing));
         } catch (e) {
+          if (e instanceof Error && e.message === "no words") {
+            return say(transcriber.current?.available ? "Didn’t catch any words — nothing changed." : "The cloud transcriber is unavailable and this browser has no speech recognizer of its own — nothing changed.");
+          }
           console.error("[mathtex] dictate failed", e);
-          say("Couldn’t process that take — nothing changed.", { label: "Retry", run: () => send(transcript, docId, targetLine, performance.now()) });
+          say("Couldn’t process that take — nothing changed.", { label: "Retry", run: () => send(heard, docId, targetLine, performance.now()) });
         }
       };
       queue.current = queue.current.then(run).finally(() => {
@@ -107,10 +118,6 @@ export function useDictation() {
   const start = useCallback(
     (targetLine = 0) => {
       if (recordingRef.current) return;
-      if (!transcriber.current?.available) {
-        say("This browser has no speech recognizer. Open MathTex in Chrome, Edge or Safari.");
-        return;
-      }
       recordingRef.current = true;
       targetRef.current = targetLine;
       setTarget(targetLine);
@@ -153,14 +160,16 @@ export function useDictation() {
     }
     setPhase("working");
     const { text: transcript, error } = await transcriber.current!.finish();
-    if (!transcript) {
+    const wav = take?.wav ?? null;
+    // With audio, the server's cloud transcriber may still hear words the recognizer missed.
+    if (!transcript && !wav) {
       back();
       if (error === "not-allowed" || error === "service-not-allowed") return say("Speech recognition is blocked. Allow the microphone for this site — nothing changed.");
       if (error) return say(`This browser’s speech recognizer isn’t working (${error}). Try Chrome or Safari — nothing changed.`);
       return say("Didn’t catch any words — nothing changed.");
     }
     setLive(transcript);
-    send(transcript, docId, targetRef.current, released);
+    send({ transcript, wav }, docId, targetRef.current, released);
   }, [say, send]);
 
   const cancel = useCallback(() => {

@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import { parseModelJson, type StreamEvent } from "./parse";
+import type { DictateResult } from "./types";
 import { RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt } from "./prompt";
 
 /**
@@ -26,7 +27,7 @@ function modelSettings(model: string) {
 let client: Anthropic | null = null;
 
 /** Same NDJSON stream as the audio path: text deltas, then one parsed "done" event. */
-export function claudeStream(req: TextRequest, model: string): ReadableStream<Uint8Array> {
+export function claudeStream(req: TextRequest, model: string, stt: Pick<DictateResult, "heard" | "sttMs">): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
@@ -58,8 +59,8 @@ export function claudeStream(req: TextRequest, model: string): ReadableStream<Ui
         const final = await stream.finalMessage();
         if (final.stop_reason === "refusal") throw new Error("The model declined this request");
         const parsed = parseModelJson(text);
-        // The transcript is the recognizer's, not the model's retelling of it.
-        send({ t: "done", result: { ...parsed, transcript: req.transcript, model: final.model, modelMs: Date.now() - started }, firstTokenMs });
+        // The transcript is the transcriber's, not the model's retelling of it.
+        send({ t: "done", result: { ...parsed, transcript: req.transcript, model: final.model, modelMs: Date.now() - started, ...stt }, firstTokenMs });
       } catch (e) {
         console.error("claude dictate failed", e);
         send({ t: "error", error: e instanceof Error ? e.message : "failed" });

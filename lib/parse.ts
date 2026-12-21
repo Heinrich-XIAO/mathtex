@@ -7,7 +7,7 @@ export type StreamEvent =
   | { t: "error"; error: string };
 
 /** Parse the model's JSON reply, tolerating code fences and missing or malformed fields. */
-export function parseModelJson(text: string): Omit<DictateResult, "model" | "modelMs"> {
+export function parseModelJson(text: string): Omit<DictateResult, "model" | "modelMs" | "heard" | "sttMs"> {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end < start) throw new Error(`Model did not return JSON: ${text.slice(0, 200)}`);

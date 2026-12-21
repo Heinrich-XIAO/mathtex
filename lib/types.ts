@@ -27,6 +27,9 @@ export type Op =
   | { op: "replace"; line: number; latex: string; uncertain: boolean; note: string }
   | { op: "delete"; line: number };
 
+/** Cloud speech-to-text providers, tried in order on their free tiers. */
+export type SttSource = "groq" | "cloudflare";
+
 export type DictateResult = {
   transcript: string;
   /** True when the take held no usable speech (silence, noise, cough). */
@@ -35,10 +38,14 @@ export type DictateResult = {
   model: string;
   /** Server-measured time spent waiting on the model. */
   modelMs: number;
+  /** Who produced the transcript Claude saw. */
+  heard: SttSource | "browser";
+  /** Server-measured cloud transcription time; 0 when the browser's transcript was used. */
+  sttMs: number;
 };
 
 export type DictateRequest = {
-  /** What the browser's speech recognizer heard. */
+  /** What the browser's speech recognizer heard; may be empty when audio is sent too. */
   transcript: string;
   lines: string[];
   /** 1-based line the student aimed the take at, or 0. */

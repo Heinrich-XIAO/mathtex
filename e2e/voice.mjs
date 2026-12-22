@@ -1,6 +1,6 @@
 // Real voice round trip through the deployed UI: Chromium's fake microphone
 // plays a WAV file while the script holds space, then reports what rendered.
-// usage: node e2e/voice.mjs <wav> [url] [--say "<words>" | --no-say] [--shot out.png]
+// usage: node e2e/voice.mjs <wav> [url] [--say "<words>" | --no-say] [--hold ms] [--shot out.png]
 import { chromium } from "playwright";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -11,6 +11,8 @@ const url = args[1] && !args[1].startsWith("--") ? args[1] : "https://mathtex.ve
 // Make the fake mic start the clip when the take starts: keep the page from warming the mic early.
 const shot = args.includes("--shot") ? args[args.indexOf("--shot") + 1] : null;
 const storage = args.includes("--state") ? args[args.indexOf("--state") + 1] : null;
+// --hold: how long the key stays down after the clip ends.
+const holdMs = args.includes("--hold") ? Number(args[args.indexOf("--hold") + 1]) : 250;
 const clipMs = ((statSync(wav).size - 44) / 32000) * 1000;
 
 // --chrome: real Google Chrome (its speech recognizer works; Chromium's doesn't), in a visible window.
@@ -56,7 +58,7 @@ await page.evaluate(() => document.querySelector("dialog[open]")?.close());
 const before = await page.locator("li.line:not(.pending)").count();
 await page.mouse.click(5, 300);
 await page.keyboard.down("Space");
-await page.waitForTimeout(clipMs + 250);
+await page.waitForTimeout(clipMs + holdMs);
 await page.keyboard.up("Space");
 const released = Date.now();
 const outcome = await Promise.race([

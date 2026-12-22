@@ -1,11 +1,10 @@
 import { claudeStream, DEFAULT_CLAUDE_MODEL } from "@/lib/claude.server";
+import { MAX_AUDIO_BYTES, sameOrigin } from "@/lib/guard.server";
 import { cloudTranscribe } from "@/lib/transcribe.server";
 import type { DictateRequest } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
-
-const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 
 /**
  * Turn a take into LaTeX ops, streamed as NDJSON. The body is either JSON
@@ -55,11 +54,4 @@ async function readTake(request: Request): Promise<(DictateRequest & { audio: Bl
     target: typeof body.target === "number" ? body.target : 0,
     context: typeof body.context === "string" ? body.context.slice(0, 12000) : "",
   };
-}
-
-/** Interim guard while there is no sign-in: only accept calls from the app's own pages. */
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  const host = request.headers.get("host");
-  return !!origin && !!host && new URL(origin).host === host;
 }

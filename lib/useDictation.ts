@@ -15,10 +15,28 @@ const MIN_TAKE_MS = 300;
 
 export type Fresh = Record<string, { shownAt: number; model: string }>;
 
-export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; model: string; transcript: string } & Pick<DictateResult, "heard" | "sttMs">;
+export type Timing = { releaseToRender: number; modelMs: number; firstTokenMs: number; model: string; transcript: string; /** The transcript was started before release. */ early: boolean } & Pick<DictateResult, "heard" | "sttMs">;
 
-/** What a take sends: the recognizer's transcript, plus the audio when the Recorder captured it. */
-type Heard = { transcript: string; wav: Blob | null };
+type Early = Pick<DictateResult, "heard" | "sttMs"> & { text: string };
+
+/** What a take sends. The recognizer's transcript is awaited only when there is no audio or the cloud heard no words. */
+type Heard = {
+  wav: Blob | null;
+  /** The cloud transcript started at the last pause, when it covers the whole take. */
+  early: Promise<Early | null> | null;
+  recognized: Promise<string>;
+};
+
+async function transcribeEarly(wav: Blob, signal: AbortSignal): Promise<Early | null> {
+  try {
+    const form = new FormData();
+    form.append("audio", wav, "take.wav");
+    const res = await fetch("/api/transcribe", { method: "POST", body: form, signal });
+    return res.ok ? ((await res.json()) as Early | null) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** iOS lets only one of the speech recognizer and getUserMedia hold the mic. */
 const iosLike = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -38,11 +56,16 @@ export function useDictation() {
   const startPromise = useRef<Promise<void> | null>(null);
   const transcriber = useRef<Transcriber | null>(null);
   const targetRef = useRef(0);
+  const early = useRef<{ result: Promise<Early | null>; abort: AbortController } | null>(null);
   /** Also listen to the mic for the level meter and the silence check (not on iOS, where the recognizer needs the mic to itself). */
   const useRecorder = useRef(true);
 
   useEffect(() => {
-    recorder.current = new Recorder();
+    recorder.current = new Recorder((wav) => {
+      early.current?.abort.abort();
+      const abort = new AbortController();
+      early.current = { result: transcribeEarly(wav, abort.signal), abort };
+    });
     transcriber.current = liveTranscriber(setLive);
     useRecorder.current = !(transcriber.current.available && iosLike());
     return () => recorder.current?.close();
@@ -70,16 +93,27 @@ export function useDictation() {
         if (!doc) return;
         const sentIds = doc.lines.map((l) => l.id);
         try {
-          const meta = JSON.stringify({ transcript: heard.transcript, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context });
-          let init: RequestInit = { headers: { "Content-Type": "application/json" }, body: meta };
-          if (heard.wav) {
-            const form = new FormData();
-            form.append("audio", heard.wav, "take.wav");
-            form.append("meta", meta);
-            init = { body: form };
-          }
-          const res = await fetch("/api/dictate", { method: "POST", ...init });
-          const data = await readDictation(res, (partial) => setLive(partial));
+          const dictate = async (transcript: string, wav: Blob | null) => {
+            const meta = JSON.stringify({ transcript, lines: doc.lines.map((l) => l.latex), target: targetLine, context: doc.context });
+            let init: RequestInit = { headers: { "Content-Type": "application/json" }, body: meta };
+            if (wav) {
+              const form = new FormData();
+              form.append("audio", wav, "take.wav");
+              form.append("meta", meta);
+              init = { body: form };
+            }
+            return readDictation(await fetch("/api/dictate", { method: "POST", ...init }), (partial) => setLive(partial));
+          };
+          const ready = await heard.early;
+          const data = ready
+            ? { ...(await dictate(ready.text, null)), heard: ready.heard, sttMs: ready.sttMs }
+            : heard.wav
+              ? await dictate("", heard.wav).catch(async (e) => {
+                  const words = isNoWords(e) ? await heard.recognized : "";
+                  if (!words) throw e;
+                  return dictate(words, null);
+                })
+              : await dictate(await heard.recognized, null);
           const current = getState().docs.find((d) => d.id === docId)?.lines ?? [];
           const next = applyOps(current, data.ops, data.transcript, sentIds);
           const same = next.length === current.length && next.every((l, i) => l.id === current[i].id && l.latex === current[i].latex);
@@ -92,12 +126,12 @@ export function useDictation() {
             const shownAt = Date.now();
             setFresh(Object.fromEntries(after.filter((l) => before.get(l.id) !== l.latex).map((l) => [l.id, { shownAt, model: data.model }])));
           }
-          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, transcript: data.transcript, heard: data.heard, sttMs: data.sttMs };
+          const timing: Timing = { releaseToRender: Math.round(performance.now() - released), modelMs: data.modelMs, firstTokenMs: data.firstTokenMs, model: data.model, transcript: data.transcript, heard: data.heard, sttMs: data.sttMs, early: !!ready };
           const w = window as unknown as { __mathtexTimings?: Timing[] };
           (w.__mathtexTimings ??= []).push(timing);
           console.info("[mathtex] take", JSON.stringify(timing));
         } catch (e) {
-          if (e instanceof Error && e.message === "no words") {
+          if (isNoWords(e)) {
             return say(transcriber.current?.available ? "Didn’t catch any words — nothing changed." : "The cloud transcriber is unavailable and this browser has no speech recognizer of its own — nothing changed.");
           }
           console.error("[mathtex] dictate failed", e);
@@ -124,6 +158,7 @@ export function useDictation() {
       setLive("");
       setBanner(null);
       setPhase("recording");
+      early.current = null;
       transcriber.current?.start();
       startPromise.current = useRecorder.current
         ? recorder.current!.start().catch((e) => {
@@ -159,23 +194,27 @@ export function useDictation() {
       }
     }
     setPhase("working");
-    const { text: transcript, error } = await transcriber.current!.finish();
-    const wav = take?.wav ?? null;
-    // With audio, the server's cloud transcriber may still hear words the recognizer missed.
-    if (!transcript && !wav) {
+    const finished = transcriber.current!.finish();
+    const recognized = finished.then((f) => f.text);
+    if (take?.wav) {
+      return send({ wav: take.wav, early: take.settled ? early.current?.result ?? null : null, recognized }, docId, targetRef.current, released);
+    }
+    const { text: transcript, error } = await finished;
+    if (!transcript) {
       back();
       if (error === "not-allowed" || error === "service-not-allowed") return say("Speech recognition is blocked. Allow the microphone for this site — nothing changed.");
       if (error) return say(`This browser’s speech recognizer isn’t working (${error}). Try Chrome or Safari — nothing changed.`);
       return say("Didn’t catch any words — nothing changed.");
     }
     setLive(transcript);
-    send({ transcript, wav }, docId, targetRef.current, released);
+    send({ wav: null, early: null, recognized }, docId, targetRef.current, released);
   }, [say, send]);
 
   const cancel = useCallback(() => {
     if (!recordingRef.current) return;
     recordingRef.current = false;
     transcriber.current?.cancel();
+    early.current?.abort.abort();
     recorder.current?.cancel();
     setPhase(inflight.current ? "working" : "idle");
     say("Cancelled — nothing changed.");
@@ -183,6 +222,8 @@ export function useDictation() {
 
   return { phase, live, target, level, banner, setBanner, fresh, setFresh, start, stop, cancel };
 }
+
+const isNoWords = (e: unknown) => e instanceof Error && e.message === "no words";
 
 function clip(s: string, n = 60) {
   return s.length > n ? `${s.slice(0, n)}…` : s;

@@ -3,9 +3,11 @@ import type { SttSource } from "./types";
 
 type Provider = { name: SttSource; configured(): boolean; transcribe(wav: Blob, signal: AbortSignal): Promise<string> };
 
-/** Whisper treats the prompt as earlier speech to imitate, not as instructions. */
-const MATH_PROMPT =
-  "Spoken math dictation: dy dx equals x squared times x cubed. The integral from zero to pi of sine theta d theta. Square root of the quantity a plus b, all over two. Next line. Scratch that.";
+/**
+ * Sent without a Whisper prompt on purpose: given example sentences, Whisper
+ * recites them for a cough or silence, and that lands as an equation. Unprompted
+ * noise comes back as "Thank you", which Claude ignores.
+ */
 const MODEL = "whisper-large-v3-turbo";
 const TIMEOUT_MS = 5000;
 
@@ -28,7 +30,6 @@ const PROVIDERS: Record<SttSource, Provider> = {
       form.append("language", "en");
       form.append("response_format", "json");
       form.append("temperature", "0");
-      form.append("prompt", MATH_PROMPT);
       const data = (await postJson("https://api.groq.com/openai/v1/audio/transcriptions", {
         headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}` },
         body: form,
@@ -44,7 +45,7 @@ const PROVIDERS: Record<SttSource, Provider> = {
       const audio = Buffer.from(await wav.arrayBuffer()).toString("base64");
       const data = (await postJson(`https://api.cloudflare.com/client/v4/accounts/${env("CLOUDFLARE_ACCOUNT_ID")}/ai/run/@cf/openai/${MODEL}`, {
         headers: { Authorization: `Bearer ${env("CLOUDFLARE_API_TOKEN")}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ audio, language: "en", initial_prompt: MATH_PROMPT }),
+        body: JSON.stringify({ audio, language: "en" }),
         signal,
       })) as { result?: { text?: unknown } };
       return typeof data.result?.text === "string" ? data.result.text : "";

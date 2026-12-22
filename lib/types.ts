@@ -28,7 +28,7 @@ export type Op =
   | { op: "delete"; line: number };
 
 /** Cloud speech-to-text providers, tried in order on their free tiers. */
-export type SttSource = "groq" | "cloudflare";
+export type SttSource = "hackclub" | "groq" | "cloudflare";
 
 export type DictateResult = {
   transcript: string;

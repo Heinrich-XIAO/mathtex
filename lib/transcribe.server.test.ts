@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 const { cloudTranscribe } = await import("./transcribe.server");
 
 const wav = new Blob([new Uint8Array(44)], { type: "audio/wav" });
-const KEYS = ["GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "STT_PROVIDERS"];
+const KEYS = ["HACKCLUB_AI_KEY", "GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "STT_PROVIDERS"];
 
 function stubFetch(byHost: Record<string, () => Response>) {
   const fetch = vi.fn(async (url: string) => byHost[new URL(url).host]());
@@ -35,6 +35,17 @@ describe("cloudTranscribe", () => {
       "https://api.groq.com/openai/v1/audio/transcriptions",
       "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/openai/whisper-large-v3-turbo",
     ]);
+  });
+
+  it.each([
+    ["words are used as they are", () => Response.json({ choices: [{ message: { content: "x squared" } }] }), { text: "x squared", source: "hackclub" }],
+    ["NONE is checked by the next provider", () => Response.json({ choices: [{ message: { content: "NONE." } }] }), { text: "delete line two", source: "groq" }],
+    ["a spent daily limit falls through", () => Response.json({ error: "limit" }, { status: 402 }), { text: "delete line two", source: "groq" }],
+  ])("asks Hack Club first: %s", async (_name, hackclub, expected) => {
+    process.env.HACKCLUB_AI_KEY = "sk-hc";
+    process.env.GROQ_API_KEY = "gsk";
+    stubFetch({ "ai.hackclub.com": hackclub, "api.groq.com": () => Response.json({ text: "delete line two" }) });
+    expect(await cloudTranscribe(wav)).toMatchObject(expected);
   });
 
   it("returns null and calls nothing when no provider is configured", async () => {

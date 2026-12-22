@@ -19,7 +19,30 @@ async function postJson(url: string, init: RequestInit): Promise<unknown> {
   return res.json();
 }
 
+const HACKCLUB_PROMPT =
+  "Transcribe this recording of a student dictating math or giving spoken editing commands. Write exactly the words spoken, as words, not LaTeX and not symbols. Do not solve, correct or answer anything. If there is no speech (silence, a cough, humming, noise), reply with exactly NONE. Reply with the transcript only.";
+
 const PROVIDERS: Record<SttSource, Provider> = {
+  hackclub: {
+    name: "hackclub",
+    configured: () => !!env("HACKCLUB_AI_KEY"),
+    async transcribe(wav, signal) {
+      const data = Buffer.from(await wav.arrayBuffer()).toString("base64");
+      const reply = (await postJson("https://ai.hackclub.com/proxy/v1/chat/completions", {
+        headers: { Authorization: `Bearer ${env("HACKCLUB_AI_KEY")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "mistralai/voxtral-small-24b-2507",
+          temperature: 0,
+          max_tokens: 1000,
+          messages: [{ role: "user", content: [{ type: "text", text: HACKCLUB_PROMPT }, { type: "input_audio", input_audio: { data, format: "wav" } }] }],
+        }),
+        signal,
+      })) as { choices?: { message?: { content?: unknown } }[] };
+      const text = reply.choices?.[0]?.message?.content;
+      // It sometimes says NONE to real speech, so NONE is a miss for the next provider to check.
+      return typeof text === "string" && !/^\s*NONE\W*$/.test(text) ? text : "";
+    },
+  },
   groq: {
     name: "groq",
     configured: () => !!env("GROQ_API_KEY"),
@@ -54,13 +77,13 @@ const PROVIDERS: Record<SttSource, Provider> = {
 };
 
 function order(): Provider[] {
-  const names = (env("STT_PROVIDERS") || "groq,cloudflare").split(",").map((s) => s.trim());
+  const names = (env("STT_PROVIDERS") || "hackclub,groq,cloudflare").split(",").map((s) => s.trim());
   return names.filter((n): n is SttSource => Object.hasOwn(PROVIDERS, n)).map((n) => PROVIDERS[n]);
 }
 
 /**
  * Transcribe with the first configured free-tier provider that answers with
- * words. Any failure (a 429 means the free quota is spent) moves on to the
+ * words. Any failure (402 or 429 means the free quota is spent) moves on to the
  * next; null means the caller should use the browser's transcript.
  */
 export async function cloudTranscribe(wav: Blob): Promise<{ text: string; source: SttSource; ms: number } | null> {
